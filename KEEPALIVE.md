@@ -10,4 +10,4 @@ workflow programmati restano accesi.
 
 Questo branch non contiene codice e non va mai mergiato su `main`.
 
-Ultima esecuzione: 01/11/2026 11:11 UTC
+Ultima esecuzione: 01/12/2026 22:26 UTC

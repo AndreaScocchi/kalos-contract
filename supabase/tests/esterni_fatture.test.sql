@@ -5,7 +5,7 @@
 -- diventa commerciale da solo. La presenza si segna sempre.
 
 BEGIN;
-SELECT plan(53);
+SELECT plan(56);
 
 -- ── Persone ──────────────────────────────────────────────────────────────────
 INSERT INTO auth.users (id, email, raw_user_meta_data, aud, role) VALUES
@@ -215,6 +215,23 @@ SELECT is(
   (SELECT t.is_commercial::text || '|' || (SELECT count(*) FROM public.commercial_invoices i WHERE i.transaction_id = t.id)
      FROM public.transactions t WHERE t.id = '9f000000-0000-0000-0000-000000000003'),
   'true|0', 'un «da saldare» di chi non è sociə è già commerciale, ma senza fattura finché non è pagato');
+
+-- …e dall'app non si salda: con Stripe nascerebbe la ricevuta associativa invece della fattura
+INSERT INTO public.event_bookings (id, event_id, client_id, status)
+SELECT 'af000000-0000-0000-0000-000000000001', '6f000000-0000-0000-0000-000000000001', terza, 'booked' FROM ef;
+INSERT INTO public.transactions (id, client_id, kind, amount_cents, method, source, status, occurred_on, event_booking_id)
+SELECT '9f000000-0000-0000-0000-000000000004', terza, 'event', 1830, 'cash', 'studio', 'pending', CURRENT_DATE,
+       'af000000-0000-0000-0000-000000000001' FROM ef;
+
+SET LOCAL ROLE authenticated;
+SET LOCAL request.jwt.claims = '{"sub":"1f000000-0000-0000-0000-000000000002","role":"authenticated"}';
+SELECT is(public.prepare_my_settlement('9f000000-0000-0000-0000-000000000003')->>'reason',
+  'COMMERCIAL_STAFF_ONLY', 'un «da saldare» commerciale non si salda dall''app');
+SELECT is(public.prepare_my_event_payment('af000000-0000-0000-0000-000000000001')->>'reason',
+  'COMMERCIAL_STAFF_ONLY', '…neanche passando dal pagamento dell''evento');
+SELECT is(jsonb_array_length(public.get_my_open_payments()->'items'), 0,
+  '…e l''app non lo elenca fra le cose da pagare');
+RESET ROLE;
 
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claims = '{"sub":"1f000000-0000-0000-0000-000000000005","role":"authenticated"}';

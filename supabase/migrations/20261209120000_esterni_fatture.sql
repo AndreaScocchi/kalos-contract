@@ -1061,6 +1061,239 @@ BEGIN
 END;
 $$;
 
+-- App: un «da saldare» commerciale si salda solo dallo staff. Con Stripe dall'app il webhook
+-- emetterebbe la ricevuta associativa (issue_receipt_core) invece della fattura: prepare_my_settlement
+-- e il ramo «da saldare» di prepare_my_event_payment rispondono COMMERCIAL_STAFF_ONLY, e
+-- get_my_open_payments non lo elenca fra le cose da pagare.
+CREATE OR REPLACE FUNCTION "public"."prepare_my_settlement"("p_transaction_id" "uuid")
+    RETURNS "jsonb"
+    LANGUAGE "plpgsql"
+    SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+DECLARE
+    v_client_id uuid;
+    v_tx        public.transactions%ROWTYPE;
+    v_title     text;
+BEGIN
+    IF auth.uid() IS NULL THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'NOT_AUTHENTICATED');
+    END IF;
+
+    IF NOT "internal"."payments_enabled"() THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'PAYMENTS_DISABLED');
+    END IF;
+
+    v_client_id := public.get_my_client_id();
+    IF v_client_id IS NULL THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'CLIENT_NOT_FOUND');
+    END IF;
+
+    SELECT * INTO v_tx FROM public.transactions WHERE id = p_transaction_id;
+    IF NOT FOUND OR v_tx.client_id IS DISTINCT FROM v_client_id
+       OR v_tx.refund_of_id IS NOT NULL OR v_tx.amount_cents <= 0 THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'TRANSACTION_NOT_FOUND');
+    END IF;
+
+    IF v_tx.status <> 'pending' THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'NOT_PENDING', 'status', v_tx.status);
+    END IF;
+
+    IF v_tx.kind NOT IN ('subscription', 'event', 'membership_fee') THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'NOT_PAYABLE_ONLINE');
+    END IF;
+
+    -- Dal 09/12/2026 un'entrata commerciale si salda solo dallo staff: con Stripe dall'app
+    -- nascerebbe la ricevuta associativa invece della fattura
+    IF v_tx.is_commercial THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'COMMERCIAL_STAFF_ONLY');
+    END IF;
+
+    IF NOT "internal"."pending_still_payable"(v_tx.id) THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'NO_LONGER_DUE');
+    END IF;
+
+    v_title := "internal"."transaction_title"(v_tx.id);
+
+    RETURN jsonb_build_object(
+        'ok', true, 'kind', 'settlement',
+        'client_id', v_client_id,
+        'transaction_id', v_tx.id,
+        'transaction_kind', v_tx.kind,
+        'amount_cents', v_tx.amount_cents,
+        'title', v_title,
+        'email', "internal"."client_payment_email"(v_client_id));
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION "public"."prepare_my_event_payment"("p_event_booking_id" "uuid")
+    RETURNS "jsonb"
+    LANGUAGE "plpgsql"
+    SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+DECLARE
+    v_client_id uuid;
+    v_eb        public.event_bookings%ROWTYPE;
+    v_event     public.events%ROWTYPE;
+    v_tx        public.transactions%ROWTYPE;
+BEGIN
+    IF auth.uid() IS NULL THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'NOT_AUTHENTICATED');
+    END IF;
+
+    IF NOT "internal"."payments_enabled"() THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'PAYMENTS_DISABLED');
+    END IF;
+
+    v_client_id := public.get_my_client_id();
+    IF v_client_id IS NULL THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'CLIENT_NOT_FOUND');
+    END IF;
+
+    SELECT * INTO v_eb FROM public.event_bookings WHERE id = p_event_booking_id;
+    IF NOT FOUND OR v_eb.client_id IS DISTINCT FROM v_client_id THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'BOOKING_NOT_FOUND');
+    END IF;
+
+    SELECT * INTO v_event FROM public.events WHERE id = v_eb.event_id;
+    IF NOT FOUND OR v_event.deleted_at IS NOT NULL THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'EVENT_NOT_FOUND');
+    END IF;
+
+    IF v_eb.status = 'canceled' THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'BOOKING_CANCELED');
+    END IF;
+
+    -- Dopo l'evento si paga solo se c'eri; una prenotazione mai segnata non resta un debito per sempre
+    IF "internal"."event_concluded"(v_event.starts_at, v_event.ends_at) AND v_eb.status <> 'attended' THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'EVENT_CONCLUDED');
+    END IF;
+
+    -- Gli eventi della gestione precedente non hanno incassi nel registro: niente da chiedere
+    IF NOT "internal"."event_in_ledger"(v_event.starts_at) THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'NOTHING_TO_PAY');
+    END IF;
+
+    IF "internal"."event_booking_paid"(v_eb.id) THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'ALREADY_PAID');
+    END IF;
+
+    SELECT * INTO v_tx
+      FROM public.transactions
+     WHERE event_booking_id = v_eb.id AND refund_of_id IS NULL AND status = 'pending'
+     ORDER BY created_at
+     LIMIT 1;
+
+    IF FOUND AND NOT "internal"."pending_still_payable"(v_tx.id) THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'NO_LONGER_DUE');
+    END IF;
+
+    -- Dal 09/12/2026 un «da saldare» commerciale si salda solo dallo staff (vedi prepare_my_settlement)
+    IF FOUND AND v_tx.is_commercial THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'COMMERCIAL_STAFF_ONLY');
+    END IF;
+
+    IF FOUND THEN
+        -- Registrata in studio come "da saldare": si salda quella riga, con il suo importo
+        RETURN jsonb_build_object(
+            'ok', true, 'kind', 'settlement',
+            'client_id', v_client_id,
+            'transaction_id', v_tx.id,
+            'event_booking_id', v_eb.id,
+            'amount_cents', v_tx.amount_cents,
+            'title', 'Contributo — ' || v_event.name,
+            'email', "internal"."client_payment_email"(v_client_id));
+    END IF;
+
+    IF COALESCE(v_event.price_cents, 0) <= 0 THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'NOTHING_TO_PAY');
+    END IF;
+
+    -- Percorso dell'associazione (08/12/2026): un evento a pagamento si paga solo da sociə ammessə
+    -- con la quota dell'anno versata, anche se l'iscrizione è di prima della regola
+    IF "internal"."member_gate_response"(v_client_id) IS NOT NULL THEN
+        RETURN "internal"."member_gate_response"(v_client_id);
+    END IF;
+
+    RETURN jsonb_build_object(
+        'ok', true, 'kind', 'event_booking',
+        'client_id', v_client_id,
+        'event_booking_id', v_eb.id,
+        'event_id', v_event.id,
+        'amount_cents', v_event.price_cents,
+        'title', 'Contributo — ' || v_event.name,
+        'starts_at', v_event.starts_at,
+        'email', "internal"."client_payment_email"(v_client_id));
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION "public"."get_my_open_payments"()
+    RETURNS "jsonb"
+    LANGUAGE "plpgsql"
+    STABLE SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+DECLARE
+    v_client_id uuid;
+    v_items     jsonb;
+BEGIN
+    IF auth.uid() IS NULL THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'NOT_AUTHENTICATED');
+    END IF;
+
+    v_client_id := public.get_my_client_id();
+    IF v_client_id IS NULL THEN
+        RETURN jsonb_build_object('ok', true, 'payments_enabled', "internal"."payments_enabled"(), 'items', '[]'::jsonb);
+    END IF;
+
+    SELECT COALESCE(jsonb_agg(item ORDER BY item->>'due_on', item->>'title'), '[]'::jsonb) INTO v_items
+      FROM (
+        -- "Da saldare" registrati in studio
+        SELECT jsonb_build_object(
+                   'type', 'settlement',
+                   'transaction_id', t.id,
+                   'kind', t.kind,
+                   'amount_cents', t.amount_cents,
+                   'title', "internal"."transaction_title"(t.id),
+                   'due_on', t.occurred_on,
+                   'subscription_id', t.subscription_id,
+                   'event_booking_id', t.event_booking_id) AS item
+          FROM public.transactions t
+         WHERE t.client_id = v_client_id
+           AND t.status = 'pending'
+           AND t.refund_of_id IS NULL
+           AND t.amount_cents > 0
+           AND t.kind IN ('subscription', 'event', 'membership_fee')
+           AND NOT t.is_commercial  -- dal 09/12/2026: le entrate commerciali le salda solo lo staff
+           AND "internal"."pending_still_payable"(t.id)
+        UNION ALL
+        -- Iscrizioni a eventi con contributo senza nessun incasso (fatte dall'app)
+        SELECT jsonb_build_object(
+                   'type', 'event_booking',
+                   'event_booking_id', eb.id,
+                   'event_id', e.id,
+                   'kind', 'event',
+                   'amount_cents', e.price_cents,
+                   'title', 'Contributo — ' || e.name,
+                   'due_on', (e.starts_at AT TIME ZONE 'Europe/Rome')::date,
+                   'starts_at', e.starts_at)
+          FROM public.event_bookings eb
+          JOIN public.events e ON e.id = eb.event_id
+         WHERE eb.client_id = v_client_id
+           AND e.deleted_at IS NULL
+           AND COALESCE(e.price_cents, 0) > 0
+           AND (eb.status = 'attended'
+                OR (eb.status = 'booked' AND NOT "internal"."event_concluded"(e.starts_at, e.ends_at)))
+           AND "internal"."event_in_ledger"(e.starts_at)
+           AND NOT EXISTS (SELECT 1 FROM public.transactions t
+                            WHERE t.event_booking_id = eb.id AND t.refund_of_id IS NULL AND t.status <> 'void')
+      ) items;
+
+    RETURN jsonb_build_object('ok', true, 'payments_enabled', "internal"."payments_enabled"(), 'items', v_items);
+END;
+$$;
+
 -- ─────────────────────────────────────────────────────────────────────────────
 -- 7. Le RPC degli esterni (staff)
 -- ─────────────────────────────────────────────────────────────────────────────

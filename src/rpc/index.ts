@@ -1010,7 +1010,9 @@ export type PreparePurchaseReason =
   | 'NOT_PENDING'
   | 'NOT_PAYABLE_ONLINE'
   /** Il «da saldare» è superato: pagato per un'altra strada, iscrizione disdetta, abbonamento cancellato */
-  | 'NO_LONGER_DUE';
+  | 'NO_LONGER_DUE'
+  /** Entrata commerciale (09/12/2026): si salda solo dallo staff, che fa la fattura. Prepare settlement ed evento. */
+  | 'COMMERCIAL_STAFF_ONLY';
 
 /** Fotografia del piano che viaggia col pagamento: se il piano cambia mentre si paga, vale questa. */
 export type PlanSnapshot = {

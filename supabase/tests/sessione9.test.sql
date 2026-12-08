@@ -104,6 +104,13 @@ SELECT is(public.prepare_my_plan_purchase('49000000-0000-0000-0000-000000000001'
 RESET ROLE;
 UPDATE public.feature_flags SET enabled = false WHERE key = 'members_only';
 
+-- Da qui Anna e Bruno sono soci: dal 09/12/2026 il «da saldare» di chi non è sociə è un'entrata
+-- commerciale e si salda solo dallo staff (esterni_fatture.test.sql)
+INSERT INTO public.members (client_id, member_number, admitted_on)
+SELECT anna, 'S9-0001', today - 30 FROM s9
+UNION ALL
+SELECT bruno, 'S9-0002', today - 30 FROM s9;
+
 -- ═════════════════════════════════════════════════════════════════════════════
 -- 2. Il pagamento crea l'abbonamento
 -- ═════════════════════════════════════════════════════════════════════════════

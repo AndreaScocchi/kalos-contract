@@ -873,6 +873,9 @@ mano l'utente con Aruba e poi la segna come emessa.
 - **`issue_receipt`** rifiuta un'entrata commerciale: `COMMERCIAL_NEEDS_INVOICE`. Quindi
   `staff_settle_transaction` su un «da saldare» commerciale risponde `ok` con
   `receipt: { ok: false, reason: 'COMMERCIAL_NEEDS_INVOICE' }`.
+- **Dall'app un'entrata commerciale non si salda:** `prepare_my_settlement` e il ramo «da saldare» di
+  `prepare_my_event_payment` rispondono `COMMERCIAL_STAFF_ONLY` (con Stripe il webhook emetterebbe la
+  ricevuta associativa), e `get_my_open_payments` non la elenca. La salda solo lo staff.
 - **`staff_update_booking_status`:** la presenza si segna sempre (non è un pagamento); via
   `MEMBERSHIP_NOT_APPROVED`.
 - **Rete di sicurezza** (trigger su `transactions`): `transactions_mark_commercial` (BEFORE INSERT o
@@ -895,9 +898,9 @@ mano l'utente con Aruba e poi la segna come emessa.
   `staffRevokeExternalParticipant`, `staffGetExternalPricing`, `staffMarkInvoiceIssued`,
   `staffReopenInvoice`, `staffCancelInvoice`, `staffUpdateInvoiceBilling` e i loro tipi
   (`BillingDetails`, `CommercialInvoiceStatus`, …).
-- Test: `supabase/tests/esterni_fatture.test.sql` (53), `access_model.test.sql`; aggiornati `finanze`
-  (B3 al posto di A7), `receipts`, `soci_incassi`, `sessione10`, `verifica_30_09` (incassi con
-  ricevuta da sociə o donazioni).
+- Test: `supabase/tests/esterni_fatture.test.sql` (56), `access_model.test.sql`; aggiornati `finanze`
+  (B3 al posto di A7), `receipts`, `soci_incassi`, `sessione9`, `sessione10`, `verifica_30_09` (incassi con
+  ricevuta o «da saldare» pagabili dall'app: da sociə, o donazioni).
 
 ### get_my_client_id()
 - Returns current user's client_id

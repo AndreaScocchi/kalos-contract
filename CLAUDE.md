@@ -169,6 +169,7 @@ npm run verify:migrations   # Check migration integrity
 | `stripe_checkout_attempts` | Limite orario dei checkout delle donazioni per impronta dell'IP (interna) |
 | `rendiconto_voci`, `account_transfers`, `operator_compensation_settings`, `compensation_payments` | Finanze (sessione 7): voci del Modello D, giroconti, ritenuta per persona, pagamenti dei compensi |
 | `bank_closings`, `bank_statement_lines`, `bank_line_links`, `bank_rules` | Chiusure con l'estratto conto (v0.3.20): periodi, righe del PDF, abbinamenti col registro, spese ricorrenti ricordate |
+| `external_participants`, `commercial_invoices` | Esterni (deroga dello staff per chi non si iscrive) e fatture da emettere per le entrate commerciali (v0.3.24) |
 
 ### Communication Tables
 
@@ -230,7 +231,7 @@ npm run verify:migrations   # Check migration integrity
 |---|---|
 | `staff_settle_transaction(p_transaction_id, p_method?, p_occurred_on?, p_issue_receipt?, p_causale?)` | Salda un incasso "da saldare": `pending` → `paid` con metodo e data veri, più la ricevuta. Tutto lo staff |
 | `staff_pay_member_fee(p_client_id, p_year, p_amount_cents?, p_method?, p_occurred_on?, p_issue_receipt?, p_note?)` | Quota di un anno in un gesto: crea la riga se manca, rifiuta il doppio pagamento, incasso e ricevuta |
-| `staff_get_member_statuses(p_client_ids[])` | `{ members_only, statuses: { client_id: stato } }` con gli stati di `internal.member_booking_status` |
+| `staff_get_member_statuses(p_client_ids[])` | `{ members_only, statuses: { client_id: stato } }` con gli stati di `internal.member_booking_status`; dalla v0.3.24 anche `externals: { client_id: { reason, ends_on } }` (deroghe «esterno» attive oggi) |
 | `issue_receipt` (corretta) | Codice fiscale e indirizzo presi anche dalla domanda ancora in attesa (dal 08/12/2026 la quota si paga solo dopo la delibera) |
 
 **Edge function `receipt-pdf`:** `POST { receipt_id }` con il token dell'utente → PDF della ricevuta,
@@ -838,6 +839,75 @@ Restano aperti a tuttə la **prova gratuita** (interruttore `trial_for_non_membe
 - Test: `supabase/tests/percorso_soci.test.sql` (26); aggiornati `booking_rules`, `soci_incassi`,
   `online_payments`.
 
+### v0.3.24: esterni e fatture da emettere (09/12/2026)
+
+Migrazione `20261209120000`. Richiesta dell'utente: chi **non vuole iscriversi** partecipa lo stesso
+ad abbonamenti, lezioni ed eventi a pagamento, come **esterno**: solo tramite lo staff dal gestionale
+(mai dall'app), con il **motivo** (perché non si iscrive) e i **dati completi per la fattura**
+elettronica prima della deroga; al prezzo dei soci **più l'IVA**; l'incasso è un'**entrata
+commerciale**: niente ricevuta associativa, una riga in **«Fatture da emettere»**, la fattura la fa a
+mano l'utente con Aruba e poi la segna come emessa.
+
+| Oggetto | Cosa fa |
+|---|---|
+| `association_settings.commercial_vat_percent` | IVA aggiunta al prezzo dei soci per gli esterni: 22 finché l'associazione non è iscritta al RUNTS, poi 0 |
+| `external_participants` | Una riga per scheda: `reason`, `billing_name`, `billing_fiscal_code` (CF 16 caratteri o P.IVA 11 cifre, maiuscolo), `billing_street`, `billing_zip` (5 cifre), `billing_city`, `billing_province` (2 lettere), `billing_email` facoltativa, `starts_on`, `ends_on` (NULL = finché non si revoca), `revoked_at`. Si legge con `is_staff()`, si scrive solo con le funzioni |
+| `commercial_invoices` | Una riga per incasso commerciale pagato (`transaction_id` unico): dati di fatturazione copiati dall'esterno (possono mancare), `total_cents` IVA inclusa, `vat_percent`, `taxable_cents` = round(totale × 100 / (100 + IVA)), `vat_cents` = totale − imponibile; `status` `to_issue` / `issued` (numero e data) / `canceled` (motivo); `note`. Si legge con `can_access_finance()`, si scrive solo con le funzioni e i trigger |
+| `staff_set_external_participant(p_client_id, p_reason, p_billing_name, p_billing_fiscal_code, p_billing_street, p_billing_zip, p_billing_city, p_billing_province, p_billing_email?, p_ends_on?)` | Staff. `SAVED` (con `client_id`, `starts_on`, `ends_on`), `NOT_STAFF`, `CLIENT_NOT_FOUND`, `REASON_REQUIRED`, `BILLING_REQUIRED`, `INVALID_FISCAL_CODE`, `INVALID_ZIP`, `INVALID_PROVINCE`, `INVALID_EMAIL`, `INVALID_END_DATE`, `ALREADY_MEMBER` (stato `ok`). Rifarla aggiorna i dati e toglie una revoca (che riparte da oggi) |
+| `staff_revoke_external_participant(p_client_id)` | Staff. `REVOKED`, `NOT_STAFF`, `NOT_EXTERNAL`, `ALREADY_REVOKED`; la riga resta |
+| `staff_get_external_pricing()` | Staff. `{ ok, vat_percent }` |
+| `staff_mark_invoice_issued(p_invoice_id, p_invoice_number, p_invoice_date, p_note?)` | Finanze. `ISSUED`, `NOT_FINANCE`, `INVOICE_NOT_FOUND`, `ALREADY_ISSUED`, `INVOICE_CANCELED`, `NUMBER_REQUIRED`, `DATE_REQUIRED`, `BILLING_INCOMPLETE`, `NUMBER_ALREADY_USED` (stesso numero, senza maiuscole, nello stesso anno). La nota data qui sostituisce quella che c'era (il gestionale la precompila); NULL la lascia |
+| `staff_reopen_invoice(p_invoice_id)` | Finanze. Emessa o annullata → da emettere, con l'importo riportato sul netto dei rimborsi. `REOPENED`, `NOT_FINANCE`, `INVOICE_NOT_FOUND`, `NOT_ISSUED`, `TRANSACTION_VOID` |
+| `staff_cancel_invoice(p_invoice_id, p_reason)` | Finanze. `CANCELED`, `NOT_FINANCE`, `REASON_REQUIRED`, `INVOICE_NOT_FOUND`, `ALREADY_ISSUED` (una emessa si riapre o si fa la nota di credito), `ALREADY_CANCELED` |
+| `staff_update_invoice_billing(p_invoice_id, p_billing_name, p_billing_fiscal_code, p_billing_street, p_billing_zip, p_billing_city, p_billing_province, p_billing_email?)` | Finanze, solo da emettere. `SAVED`, `NOT_FINANCE`, `INVOICE_NOT_FOUND`, `ALREADY_ISSUED`, `INVOICE_CANCELED` e gli errori dei dati |
+
+- **Lo staff con la deroga passa:** `staff_book_lesson`, `staff_book_event`, `staff_register_payment` e
+  il trigger `subscriptions_member_gate` usano `internal.staff_gate_response` (NULL se
+  `internal.external_active`, altrimenti `member_gate_response`). Per lezioni ed eventi futuri la
+  deroga deve valere anche quel giorno: «Fino al» non lascia prenotare oltre la sua data. Le funzioni dell'app
+  (`book_lesson`, `book_event`, `prepare_my_*`, `lesson_booking_obstacle`, `create_trial_booking`) non
+  cambiano: l'esterno dall'app riceve ancora `NOT_A_MEMBER`.
+- **`staff_register_payment`:** risponde in più `commercial` (boolean) e `invoice_id` (la fattura da
+  emettere, se l'incasso è pagato). Un incasso commerciale non ha la ricevuta anche con
+  `issue_receipt`; quello di abbonamento o evento di un esterno attivo non in regola è sempre
+  commerciale (`internal.payment_is_external`).
+- **`issue_receipt`** rifiuta un'entrata commerciale: `COMMERCIAL_NEEDS_INVOICE`. Quindi
+  `staff_settle_transaction` su un «da saldare» commerciale risponde `ok` con
+  `receipt: { ok: false, reason: 'COMMERCIAL_NEEDS_INVOICE' }`.
+- **Dall'app un'entrata commerciale non si salda:** `prepare_my_settlement` e il ramo «da saldare» di
+  `prepare_my_event_payment` rispondono `COMMERCIAL_STAFF_ONLY` (con Stripe il webhook emetterebbe la
+  ricevuta associativa), e `get_my_open_payments` non la elenca. La salda solo lo staff.
+- **`staff_update_booking_status`:** la presenza si segna sempre (non è un pagamento); via
+  `MEMBERSHIP_NOT_APPROVED`.
+- **Rete di sicurezza** (trigger su `transactions`): `transactions_mark_commercial` (BEFORE INSERT o
+  UPDATE di stato, scheda, data, tipo, `is_commercial`) segna `is_commercial` su abbonamenti ed eventi
+  di chi non era sociə alla data (`internal.is_member_on`: conta il giorno), dal 19/08/2026, e su
+  `kind = 'commercial'`; **il segno non si toglie**, nemmeno con una modifica diretta della riga.
+  `transactions_commercial_invoice` (AFTER INSERT o UPDATE di stato, `is_commercial`, importo; anche
+  sulle righe di rimborso) crea la fattura da emettere quando l'incasso commerciale è pagato, sul
+  **netto dei rimborsi** (`internal.transaction_net_cents`) e con l'IVA del momento; con l'incasso
+  annullato annulla quella ancora da emettere. `internal.sync_commercial_invoice`: una fattura da
+  emettere segue i rimborsi (importo e IVA sul netto; rimborsato tutto → annullata «Incasso
+  rimborsato», e torna da emettere se il rimborso si annulla); una già emessa non si tocca (nota di
+  credito a mano). **`internal.stripe_issue_receipt`** (webhook) non emette la ricevuta associativa
+  per un'entrata commerciale. `receipts_note_commercial`: una ricevuta associativa emessa comunque
+  (prima della regola, o da `issue_receipt_core`) finisce nella nota.
+- **Rendiconto:** `internal.income_voce` non cambia, ma un abbonamento o un evento di chi non è sociə
+  ora è commerciale: va in **E-B3** (B, prestazioni e cessioni a terzi) e non più in E-A7; con la
+  voce scelta a mano vince quella. L'importo è IVA inclusa.
+- **Recupero:** gli incassi passati dal 19/08/2026 (in produzione 6, 103,98 €, tutti con la ricevuta
+  associativa) diventano commerciali e hanno la fattura da emettere, con la nota della ricevuta da
+  sistemare col commercialista.
+- Le funzioni dello staff cambiate sono copiate dall'ultima definizione, identica alla produzione il
+  09/12 (md5 del corpo), con il solo controllo dei soci cambiato.
+- Wrapper TS: `staffGetMemberStatuses`, `staffSetExternalParticipant`,
+  `staffRevokeExternalParticipant`, `staffGetExternalPricing`, `staffMarkInvoiceIssued`,
+  `staffReopenInvoice`, `staffCancelInvoice`, `staffUpdateInvoiceBilling` e i loro tipi
+  (`BillingDetails`, `CommercialInvoiceStatus`, …).
+- Test: `supabase/tests/esterni_fatture.test.sql` (69), `access_model.test.sql`; aggiornati `finanze`
+  (B3 al posto di A7), `receipts`, `soci_incassi`, `sessione9`, `sessione10`, `verifica_30_09` (incassi con
+  ricevuta o «da saldare» pagabili dall'app: da sociə, o donazioni).
+
 ### get_my_client_id()
 - Returns current user's client_id
 - **Non crea la scheda cliente**: restituisce NULL se non c'è. La scheda nasce dal trigger su
@@ -929,7 +999,7 @@ pubblici del sito e non scrive nulla. Verifiche: `npm run test:db` e `npm run ve
 
 ## Versioning
 
-Current: **v0.3.23**
+Current: **v0.3.24**
 
 Consumers reference via git tag:
 ```json

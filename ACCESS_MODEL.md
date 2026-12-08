@@ -129,6 +129,11 @@ Solo RPC che controllano login e ruolo **al loro interno**:
   `staff_set_default_compensation_model` e, dalla v0.3.20, `finance_save_bank_closing` e
   `finance_delete_bank_closing` (tutte con `can_access_finance()`).
   `staff_register_payment` accetta la voce del rendiconto solo dalle Finanze;
+- **esterni e fatture da emettere (v0.3.24, 09/12/2026):** `staff_set_external_participant`,
+  `staff_revoke_external_participant` e `staff_get_external_pricing` (`is_staff()`: la deroga per chi
+  partecipa senza iscriversi la dà solo lo staff, mai l'app); `staff_mark_invoice_issued`,
+  `staff_reopen_invoice`, `staff_cancel_invoice` e `staff_update_invoice_billing`
+  (`can_access_finance()`). Vedi sotto;
 - due funzioni pure chiamate dai trigger `SECURITY INVOKER` su `announcements` e `activities`.
 
 Tutto il resto è interno e vive nello schema `internal`: code delle notifiche (`queue_*`),
@@ -171,6 +176,14 @@ cancellare le uscite scritte a mano (prima solo l'admin).
 (`finance_save_bank_closing`, `finance_delete_bank_closing`): periodi contigui e righe che tornano al
 centesimo con i movimenti del registro. `bank_rules` (spese ricorrenti ricordate) è delle Finanze in
 lettura e scrittura. I PDF stanno nel bucket privato `estratti-conto`, solo Finanze.
+
+**Esterni e fatture da emettere (v0.3.24).** `external_participants` (motivo e dati per la fattura
+di chi partecipa senza iscriversi) si legge con `is_staff()`, `commercial_invoices` con
+`can_access_finance()`: nessuna policy di scrittura, si scrivono solo con le funzioni dello staff e con
+i trigger `SECURITY DEFINER` su `transactions` e `receipts` (rete di sicurezza: gli incassi di attività
+di chi non era sociə diventano commerciali e hanno la loro fattura da emettere). La regola «solo soci»
+dello staff passa da `internal.staff_gate_response`, che lascia passare la deroga attiva; quella
+dell'app (`member_gate_response`) non cambia. I clienti non leggono né l'una né l'altra tabella.
 
 **Statistiche d'uso dell'app (v0.3.21).** Sono le prime tabelle nello schema `internal`
 (`app_usage_counts`, `app_usage_seen`, `app_usage_salts`): RLS attivo, nessuna policy, nessun grant, e

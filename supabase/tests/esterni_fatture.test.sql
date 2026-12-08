@@ -404,7 +404,7 @@ SELECT is((SELECT note FROM public.commercial_invoices WHERE transaction_id = '9
 -- «Fino al»: la deroga deve valere anche il giorno della lezione o dell'evento
 SELECT is(public.staff_set_external_participant((SELECT terza FROM ef), 'Solo per questa settimana',
     'Terza Fatture', '01292700315', 'Via Verdi 2', '34074', 'Monfalcone', 'GO', NULL,
-    internal.rome_today() + 2)->>'reason',
+    CURRENT_DATE + 2)->>'reason',
   'SAVED', 'una deroga fino a dopodomani');
 SELECT is(public.staff_book_lesson('5f000000-0000-0000-0000-000000000001', (SELECT terza FROM ef))->>'reason',
   'NOT_A_MEMBER', 'non lascia prenotare una lezione dopo la sua fine');

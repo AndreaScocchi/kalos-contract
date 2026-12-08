@@ -397,8 +397,10 @@ SELECT is((SELECT status::text FROM public.trials WHERE booking_id = '6c000000-0
 
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claims = '{"sub":"1c000000-0000-0000-0000-000000000004","role":"authenticated"}';
+-- Una donazione: dal 09/12/2026 un evento pagato da chi non è sociə è un'entrata commerciale, senza
+-- ricevuta associativa (esterni_fatture.test.sql)
 SELECT ok((public.staff_register_payment(jsonb_build_object(
-    'client_id', (SELECT bruno FROM v30), 'kind', 'event', 'amount_cents', 2000, 'method', 'cash',
+    'client_id', (SELECT bruno FROM v30), 'kind', 'donation', 'amount_cents', 2000, 'method', 'cash',
     'source', 'studio', 'issue_receipt', true)))->>'ok' = 'true', 'incasso con ricevuta');
 CREATE TEMP TABLE v30_tx AS
 SELECT t.id AS tx, r.id AS receipt FROM public.transactions t JOIN public.receipts r ON r.transaction_id = t.id

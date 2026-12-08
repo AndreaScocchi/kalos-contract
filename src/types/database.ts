@@ -341,6 +341,7 @@ export type Database = {
           address_province: string
           address_street: string
           address_zip: string
+          commercial_vat_percent: number
           email: string | null
           fiscal_code: string
           id: boolean
@@ -367,6 +368,7 @@ export type Database = {
           address_province: string
           address_street: string
           address_zip: string
+          commercial_vat_percent?: number
           email?: string | null
           fiscal_code: string
           id?: boolean
@@ -393,6 +395,7 @@ export type Database = {
           address_province?: string
           address_street?: string
           address_zip?: string
+          commercial_vat_percent?: number
           email?: string | null
           fiscal_code?: string
           id?: boolean
@@ -1276,6 +1279,99 @@ export type Database = {
             columns: ["profile_id"]
             isOneToOne: false
             referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      commercial_invoices: {
+        Row: {
+          billing_city: string | null
+          billing_email: string | null
+          billing_fiscal_code: string | null
+          billing_name: string | null
+          billing_province: string | null
+          billing_street: string | null
+          billing_zip: string | null
+          cancel_reason: string | null
+          client_id: string | null
+          created_at: string
+          id: string
+          invoice_date: string | null
+          invoice_number: string | null
+          issued_at: string | null
+          issued_by: string | null
+          note: string | null
+          status: string
+          taxable_cents: number
+          total_cents: number
+          transaction_id: string
+          updated_at: string
+          vat_cents: number
+          vat_percent: number
+        }
+        Insert: {
+          billing_city?: string | null
+          billing_email?: string | null
+          billing_fiscal_code?: string | null
+          billing_name?: string | null
+          billing_province?: string | null
+          billing_street?: string | null
+          billing_zip?: string | null
+          cancel_reason?: string | null
+          client_id?: string | null
+          created_at?: string
+          id?: string
+          invoice_date?: string | null
+          invoice_number?: string | null
+          issued_at?: string | null
+          issued_by?: string | null
+          note?: string | null
+          status?: string
+          taxable_cents: number
+          total_cents: number
+          transaction_id: string
+          updated_at?: string
+          vat_cents: number
+          vat_percent: number
+        }
+        Update: {
+          billing_city?: string | null
+          billing_email?: string | null
+          billing_fiscal_code?: string | null
+          billing_name?: string | null
+          billing_province?: string | null
+          billing_street?: string | null
+          billing_zip?: string | null
+          cancel_reason?: string | null
+          client_id?: string | null
+          created_at?: string
+          id?: string
+          invoice_date?: string | null
+          invoice_number?: string | null
+          issued_at?: string | null
+          issued_by?: string | null
+          note?: string | null
+          status?: string
+          taxable_cents?: number
+          total_cents?: number
+          transaction_id?: string
+          updated_at?: string
+          vat_cents?: number
+          vat_percent?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "commercial_invoices_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "commercial_invoices_transaction_id_fkey"
+            columns: ["transaction_id"]
+            isOneToOne: true
+            referencedRelation: "transactions"
             referencedColumns: ["id"]
           },
         ]
@@ -2393,6 +2489,71 @@ export type Database = {
             columns: ["volunteer_reimbursement_id"]
             isOneToOne: false
             referencedRelation: "volunteer_reimbursements"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      external_participants: {
+        Row: {
+          billing_city: string
+          billing_email: string | null
+          billing_fiscal_code: string
+          billing_name: string
+          billing_province: string
+          billing_street: string
+          billing_zip: string
+          client_id: string
+          created_at: string
+          created_by: string | null
+          ends_on: string | null
+          reason: string
+          revoked_at: string | null
+          revoked_by: string | null
+          starts_on: string
+          updated_at: string
+        }
+        Insert: {
+          billing_city: string
+          billing_email?: string | null
+          billing_fiscal_code: string
+          billing_name: string
+          billing_province: string
+          billing_street: string
+          billing_zip: string
+          client_id: string
+          created_at?: string
+          created_by?: string | null
+          ends_on?: string | null
+          reason: string
+          revoked_at?: string | null
+          revoked_by?: string | null
+          starts_on?: string
+          updated_at?: string
+        }
+        Update: {
+          billing_city?: string
+          billing_email?: string | null
+          billing_fiscal_code?: string
+          billing_name?: string
+          billing_province?: string
+          billing_street?: string
+          billing_zip?: string
+          client_id?: string
+          created_at?: string
+          created_by?: string | null
+          ends_on?: string | null
+          reason?: string
+          revoked_at?: string | null
+          revoked_by?: string | null
+          starts_on?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "external_participants_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: true
+            referencedRelation: "clients"
             referencedColumns: ["id"]
           },
         ]
@@ -6241,6 +6402,10 @@ export type Database = {
         Args: { p_booking_id: string }
         Returns: Json
       }
+      staff_cancel_invoice: {
+        Args: { p_invoice_id: string; p_reason: string }
+        Returns: Json
+      }
       staff_create_client_and_book_trial: {
         Args: {
           p_email: string
@@ -6286,12 +6451,22 @@ export type Database = {
         Returns: Json
       }
       staff_get_app_usage: { Args: { p_month?: string }; Returns: Json }
+      staff_get_external_pricing: { Args: never; Returns: Json }
       staff_get_member_statuses: {
         Args: { p_client_ids: string[] }
         Returns: Json
       }
       staff_get_user_email_status: {
         Args: { p_user_id: string }
+        Returns: Json
+      }
+      staff_mark_invoice_issued: {
+        Args: {
+          p_invoice_date: string
+          p_invoice_id: string
+          p_invoice_number: string
+          p_note?: string
+        }
         Returns: Json
       }
       staff_pay_compensation: {
@@ -6343,6 +6518,11 @@ export type Database = {
         Args: { p_waitlist_id: string }
         Returns: Json
       }
+      staff_reopen_invoice: { Args: { p_invoice_id: string }; Returns: Json }
+      staff_revoke_external_participant: {
+        Args: { p_client_id: string }
+        Returns: Json
+      }
       staff_save_compensation_model: {
         Args: { p_payload: Json }
         Returns: Json
@@ -6357,6 +6537,21 @@ export type Database = {
       }
       staff_set_default_compensation_model: {
         Args: { p_model_id: string }
+        Returns: Json
+      }
+      staff_set_external_participant: {
+        Args: {
+          p_billing_city: string
+          p_billing_email?: string
+          p_billing_fiscal_code: string
+          p_billing_name: string
+          p_billing_province: string
+          p_billing_street: string
+          p_billing_zip: string
+          p_client_id: string
+          p_ends_on?: string
+          p_reason: string
+        }
         Returns: Json
       }
       staff_set_member_fee: {
@@ -6395,6 +6590,19 @@ export type Database = {
         Args: {
           p_booking_id: string
           p_status: Database["public"]["Enums"]["booking_status"]
+        }
+        Returns: Json
+      }
+      staff_update_invoice_billing: {
+        Args: {
+          p_billing_city: string
+          p_billing_email?: string
+          p_billing_fiscal_code: string
+          p_billing_name: string
+          p_billing_province: string
+          p_billing_street: string
+          p_billing_zip: string
+          p_invoice_id: string
         }
         Returns: Json
       }

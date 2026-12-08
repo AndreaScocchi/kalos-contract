@@ -123,8 +123,8 @@ SELECT is(
   (SELECT string_agg(l.voce || ':' || l.amount_cents, ', ' ORDER BY l.transaction_id)
      FROM public.finance_income_lines('2026-09-01', '2026-09-30') l
     WHERE l.transaction_id::text LIKE 'aa000000%'),
-  'E-A3:1000, E-A7:2000, E-A1:2500, E-A4:5000, E-A7:-500, E-A3:-100, E-A7:1500, E-A7:800',
-  'voci: contributo di una socia A3, di un terzo A7, quota A1, donazione A4; i rimborsi seguono l''incasso; esclusi da saldare, annullati e gestione precedente'
+  'E-A3:1000, E-B3:2000, E-A1:2500, E-A4:5000, E-B3:-500, E-A3:-100, E-B3:1500, E-B3:800',
+  'voci: contributo di una socia A3, quota A1, donazione A4; un abbonamento o un evento pagato da chi non è sociə è un''entrata commerciale (B3, dal 09/12/2026; prima A7); i rimborsi seguono l''incasso; esclusi da saldare, annullati e gestione precedente'
 );
 
 SELECT is(

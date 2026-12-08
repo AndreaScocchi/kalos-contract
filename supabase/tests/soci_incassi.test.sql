@@ -125,6 +125,14 @@ SELECT is(
 -- "Da saldare"
 -- ─────────────────────────────────────────────────────────────────────────────
 
+-- Un cliente sociə da prima dell'incasso: dal 09/12/2026 l'abbonamento di chi non è sociə è
+-- un'entrata commerciale, senza ricevuta associativa (esterni_fatture.test.sql)
+RESET ROLE;
+INSERT INTO public.members (client_id, member_number, admitted_on)
+SELECT id, 'SI-0001', CURRENT_DATE - 30 FROM public.clients WHERE email = 'cliente@test.kalos';
+SET LOCAL ROLE authenticated;
+SET LOCAL request.jwt.claims = '{"sub":"14000000-0000-0000-0000-000000000001","role":"authenticated"}';
+
 SELECT is(
   public.staff_register_payment(jsonb_build_object(
     'client_id', (SELECT id FROM public.clients WHERE email = 'cliente@test.kalos'),

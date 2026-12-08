@@ -1630,3 +1630,291 @@ export async function resetMyCalendarFeed(client: SupabaseClient<Database>): Pro
   }
   return data as unknown as MyCalendarFeedResult;
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Esterni e fatture da emettere (09/12/2026, v0.3.24)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Una deroga «esterno» attiva oggi (risposta di `staff_get_member_statuses`). */
+export type ExternalParticipantSummary = {
+  /** Perché la persona non si iscrive */
+  reason: string;
+  /** Ultimo giorno della deroga (YYYY-MM-DD); null = finché non si revoca */
+  ends_on: string | null;
+};
+
+export type StaffGetMemberStatusesResult = {
+  ok: boolean;
+  reason?: 'NOT_STAFF';
+  /** Dalla v0.3.24: fra le schede chieste, solo chi ha oggi la deroga «esterno» */
+  externals?: Record<string, ExternalParticipantSummary>;
+  members_only?: boolean;
+  /** Per scheda, lo stato di iscrizione (`internal.member_booking_status`) */
+  statuses?: Record<string, MemberGate>;
+};
+
+/**
+ * Wrapper tipizzato per la RPC staff_get_member_statuses: lo stato di iscrizione di più schede e, dalla
+ * v0.3.24, le deroghe «esterno» attive oggi. Solo staff.
+ *
+ * @throws RpcError se la chiamata RPC fallisce
+ */
+export async function staffGetMemberStatuses(
+  client: SupabaseClient<Database>,
+  clientIds: string[]
+): Promise<StaffGetMemberStatusesResult> {
+  const { data, error } = await client.rpc('staff_get_member_statuses', { p_client_ids: clientIds });
+  if (error) {
+    handleRpcError(error, 'staff_get_member_statuses');
+  }
+  return data as unknown as StaffGetMemberStatusesResult;
+}
+
+/** Dati per la fattura elettronica: tutti obbligatori tranne l'email. */
+export type BillingDetails = {
+  name: string;
+  /** Codice fiscale (16 caratteri) o partita IVA (11 cifre); il database lo mette in maiuscolo */
+  fiscalCode: string;
+  /** Via e numero civico */
+  street: string;
+  /** CAP, 5 cifre */
+  zip: string;
+  /** Comune */
+  city: string;
+  /** Sigla della provincia, 2 lettere */
+  province: string;
+  email?: string | null;
+};
+
+/** Errori dei dati di fatturazione, comuni alle due funzioni che li scrivono. */
+export type BillingErrorReason =
+  | 'BILLING_REQUIRED'
+  | 'INVALID_FISCAL_CODE'
+  | 'INVALID_ZIP'
+  | 'INVALID_PROVINCE'
+  | 'INVALID_EMAIL';
+
+export type StaffSetExternalParticipantResult = {
+  ok: boolean;
+  reason:
+    | 'SAVED'
+    | 'NOT_STAFF'
+    | 'CLIENT_NOT_FOUND'
+    | 'REASON_REQUIRED'
+    | BillingErrorReason
+    | 'INVALID_END_DATE'
+    | 'ALREADY_MEMBER';
+  client_id?: string;
+  /** Primo giorno della deroga (YYYY-MM-DD) */
+  starts_on?: string;
+  ends_on?: string | null;
+};
+
+/**
+ * Wrapper tipizzato per la RPC staff_set_external_participant (v0.3.24): la deroga «esterno» per chi
+ * partecipa senza iscriversi, solo dallo staff. Motivo e dati della fattura obbligatori; chi è già
+ * sociə in regola risponde `ALREADY_MEMBER`. Rifarla aggiorna i dati e toglie una revoca.
+ *
+ * @throws RpcError se la chiamata RPC fallisce
+ */
+export async function staffSetExternalParticipant(
+  client: SupabaseClient<Database>,
+  params: { clientId: string; reason: string; billing: BillingDetails; endsOn?: string | null }
+): Promise<StaffSetExternalParticipantResult> {
+  const { data, error } = await client.rpc('staff_set_external_participant', {
+    p_client_id: params.clientId,
+    p_reason: params.reason,
+    p_billing_name: params.billing.name,
+    p_billing_fiscal_code: params.billing.fiscalCode,
+    p_billing_street: params.billing.street,
+    p_billing_zip: params.billing.zip,
+    p_billing_city: params.billing.city,
+    p_billing_province: params.billing.province,
+    p_billing_email: (params.billing.email ?? null) as string,
+    p_ends_on: (params.endsOn ?? null) as string,
+  });
+  if (error) {
+    handleRpcError(error, 'staff_set_external_participant');
+  }
+  return data as unknown as StaffSetExternalParticipantResult;
+}
+
+export type StaffRevokeExternalParticipantResult = {
+  ok: boolean;
+  reason: 'REVOKED' | 'NOT_STAFF' | 'NOT_EXTERNAL' | 'ALREADY_REVOKED';
+  client_id?: string;
+};
+
+/**
+ * Wrapper tipizzato per la RPC staff_revoke_external_participant (v0.3.24): toglie la deroga
+ * «esterno». La riga resta, con i dati della fattura.
+ *
+ * @throws RpcError se la chiamata RPC fallisce
+ */
+export async function staffRevokeExternalParticipant(
+  client: SupabaseClient<Database>,
+  clientId: string
+): Promise<StaffRevokeExternalParticipantResult> {
+  const { data, error } = await client.rpc('staff_revoke_external_participant', { p_client_id: clientId });
+  if (error) {
+    handleRpcError(error, 'staff_revoke_external_participant');
+  }
+  return data as unknown as StaffRevokeExternalParticipantResult;
+}
+
+export type StaffGetExternalPricingResult = {
+  ok: boolean;
+  reason?: 'NOT_STAFF';
+  /** IVA da aggiungere al prezzo dei soci, in percentuale (22 fino al RUNTS, poi 0) */
+  vat_percent?: number;
+};
+
+/**
+ * Wrapper tipizzato per la RPC staff_get_external_pricing (v0.3.24): la percentuale di IVA per gli
+ * esterni. Prezzo esterno = prezzo dei soci × (100 + vat_percent) / 100, arrotondato al centesimo.
+ *
+ * @throws RpcError se la chiamata RPC fallisce
+ */
+export async function staffGetExternalPricing(
+  client: SupabaseClient<Database>
+): Promise<StaffGetExternalPricingResult> {
+  const { data, error } = await client.rpc('staff_get_external_pricing');
+  if (error) {
+    handleRpcError(error, 'staff_get_external_pricing');
+  }
+  return data as unknown as StaffGetExternalPricingResult;
+}
+
+/** Stato di una fattura da emettere (`commercial_invoices.status`). */
+export type CommercialInvoiceStatus = 'to_issue' | 'issued' | 'canceled';
+
+export type StaffMarkInvoiceIssuedResult = {
+  ok: boolean;
+  reason:
+    | 'ISSUED'
+    | 'NOT_FINANCE'
+    | 'INVOICE_NOT_FOUND'
+    | 'ALREADY_ISSUED'
+    | 'INVOICE_CANCELED'
+    | 'NUMBER_REQUIRED'
+    | 'DATE_REQUIRED'
+    | 'BILLING_INCOMPLETE'
+    | 'NUMBER_ALREADY_USED';
+  invoice_id?: string;
+};
+
+/**
+ * Wrapper tipizzato per la RPC staff_mark_invoice_issued (v0.3.24): la fattura fatta con Aruba è
+ * emessa, con numero e data. Servono tutti i dati di fatturazione (`BILLING_INCOMPLETE`); la nota si
+ * aggiunge a quella che c'è.
+ *
+ * @throws RpcError se la chiamata RPC fallisce
+ */
+export async function staffMarkInvoiceIssued(
+  client: SupabaseClient<Database>,
+  params: { invoiceId: string; invoiceNumber: string; invoiceDate: string; note?: string | null }
+): Promise<StaffMarkInvoiceIssuedResult> {
+  const { data, error } = await client.rpc('staff_mark_invoice_issued', {
+    p_invoice_id: params.invoiceId,
+    p_invoice_number: params.invoiceNumber,
+    p_invoice_date: params.invoiceDate,
+    p_note: (params.note ?? null) as string,
+  });
+  if (error) {
+    handleRpcError(error, 'staff_mark_invoice_issued');
+  }
+  return data as unknown as StaffMarkInvoiceIssuedResult;
+}
+
+export type StaffReopenInvoiceResult = {
+  ok: boolean;
+  reason: 'REOPENED' | 'NOT_FINANCE' | 'INVOICE_NOT_FOUND' | 'NOT_ISSUED' | 'TRANSACTION_VOID';
+  invoice_id?: string;
+};
+
+/**
+ * Wrapper tipizzato per la RPC staff_reopen_invoice (v0.3.24): una fattura segnata come emessa o
+ * annullata per errore torna «da emettere».
+ *
+ * @throws RpcError se la chiamata RPC fallisce
+ */
+export async function staffReopenInvoice(
+  client: SupabaseClient<Database>,
+  invoiceId: string
+): Promise<StaffReopenInvoiceResult> {
+  const { data, error } = await client.rpc('staff_reopen_invoice', { p_invoice_id: invoiceId });
+  if (error) {
+    handleRpcError(error, 'staff_reopen_invoice');
+  }
+  return data as unknown as StaffReopenInvoiceResult;
+}
+
+export type StaffCancelInvoiceResult = {
+  ok: boolean;
+  reason:
+    | 'CANCELED'
+    | 'NOT_FINANCE'
+    | 'REASON_REQUIRED'
+    | 'INVOICE_NOT_FOUND'
+    | 'ALREADY_ISSUED'
+    | 'ALREADY_CANCELED';
+  invoice_id?: string;
+};
+
+/**
+ * Wrapper tipizzato per la RPC staff_cancel_invoice (v0.3.24): una fattura da emettere non si emette,
+ * con il motivo. Una fattura già emessa non si annulla da qui (`ALREADY_ISSUED`).
+ *
+ * @throws RpcError se la chiamata RPC fallisce
+ */
+export async function staffCancelInvoice(
+  client: SupabaseClient<Database>,
+  params: { invoiceId: string; reason: string }
+): Promise<StaffCancelInvoiceResult> {
+  const { data, error } = await client.rpc('staff_cancel_invoice', {
+    p_invoice_id: params.invoiceId,
+    p_reason: params.reason,
+  });
+  if (error) {
+    handleRpcError(error, 'staff_cancel_invoice');
+  }
+  return data as unknown as StaffCancelInvoiceResult;
+}
+
+export type StaffUpdateInvoiceBillingResult = {
+  ok: boolean;
+  reason:
+    | 'SAVED'
+    | 'NOT_FINANCE'
+    | 'INVOICE_NOT_FOUND'
+    | 'ALREADY_ISSUED'
+    | 'INVOICE_CANCELED'
+    | BillingErrorReason;
+  invoice_id?: string;
+};
+
+/**
+ * Wrapper tipizzato per la RPC staff_update_invoice_billing (v0.3.24): completa o corregge i dati di
+ * fatturazione di una fattura ancora da emettere.
+ *
+ * @throws RpcError se la chiamata RPC fallisce
+ */
+export async function staffUpdateInvoiceBilling(
+  client: SupabaseClient<Database>,
+  params: { invoiceId: string; billing: BillingDetails }
+): Promise<StaffUpdateInvoiceBillingResult> {
+  const { data, error } = await client.rpc('staff_update_invoice_billing', {
+    p_invoice_id: params.invoiceId,
+    p_billing_name: params.billing.name,
+    p_billing_fiscal_code: params.billing.fiscalCode,
+    p_billing_street: params.billing.street,
+    p_billing_zip: params.billing.zip,
+    p_billing_city: params.billing.city,
+    p_billing_province: params.billing.province,
+    p_billing_email: (params.billing.email ?? null) as string,
+  });
+  if (error) {
+    handleRpcError(error, 'staff_update_invoice_billing');
+  }
+  return data as unknown as StaffUpdateInvoiceBillingResult;
+}

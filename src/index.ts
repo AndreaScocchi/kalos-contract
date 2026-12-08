@@ -65,6 +65,14 @@ export {
   staffGetAppUsage,
   getMyCalendarFeed,
   resetMyCalendarFeed,
+  staffGetMemberStatuses,
+  staffSetExternalParticipant,
+  staffRevokeExternalParticipant,
+  staffGetExternalPricing,
+  staffMarkInvoiceIssued,
+  staffReopenInvoice,
+  staffCancelInvoice,
+  staffUpdateInvoiceBilling,
   RpcError,
 } from './rpc';
 export type {
@@ -134,6 +142,18 @@ export type {
   AppUsagePractice,
   StaffGetAppUsageResult,
   MyCalendarFeedResult,
+  ExternalParticipantSummary,
+  StaffGetMemberStatusesResult,
+  BillingDetails,
+  BillingErrorReason,
+  StaffSetExternalParticipantResult,
+  StaffRevokeExternalParticipantResult,
+  StaffGetExternalPricingResult,
+  CommercialInvoiceStatus,
+  StaffMarkInvoiceIssuedResult,
+  StaffReopenInvoiceResult,
+  StaffCancelInvoiceResult,
+  StaffUpdateInvoiceBillingResult,
 } from './rpc';
 
 // Etichette e domande condivise fra sito, gestionale e app

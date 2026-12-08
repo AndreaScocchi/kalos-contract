@@ -150,7 +150,16 @@ SELECT set_eq(
     'get_my_calendar_feed()',
     'reset_my_calendar_feed()',
     -- 25/11/2026: «Rendi amministratore» nella scheda cliente del gestionale (solo admin, is_admin()).
-    'promote_profile_to_admin(p_profile_id uuid)'
+    'promote_profile_to_admin(p_profile_id uuid)',
+    -- v0.3.24 (09/12/2026): esterni (deroga dello staff, is_staff()) e fatture da emettere (Finanze,
+    -- can_access_finance()). Le tabelle si leggono con le policy e si scrivono solo con queste.
+    'staff_cancel_invoice(p_invoice_id uuid, p_reason text)',
+    'staff_get_external_pricing()',
+    'staff_mark_invoice_issued(p_invoice_id uuid, p_invoice_number text, p_invoice_date date, p_note text)',
+    'staff_reopen_invoice(p_invoice_id uuid)',
+    'staff_revoke_external_participant(p_client_id uuid)',
+    'staff_set_external_participant(p_client_id uuid, p_reason text, p_billing_name text, p_billing_fiscal_code text, p_billing_street text, p_billing_zip text, p_billing_city text, p_billing_province text, p_billing_email text, p_ends_on date)',
+    'staff_update_invoice_billing(p_invoice_id uuid, p_billing_name text, p_billing_fiscal_code text, p_billing_street text, p_billing_zip text, p_billing_city text, p_billing_province text, p_billing_email text)'
   ],
   'authenticated esegue in più solo le RPC di clienti, staff e Finanze (con controlli interni)'
 );

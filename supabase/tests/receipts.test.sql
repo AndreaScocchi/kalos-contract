@@ -12,6 +12,11 @@ UPDATE public.profiles SET role = 'finance' WHERE id = '12000000-0000-0000-0000-
 UPDATE public.association_settings
    SET stamp_duty_threshold_cents = 7747, stamp_duty_cents = 200 WHERE id = true;
 
+-- Una socia: dal 09/12/2026 l'abbonamento di chi non è sociə è un'entrata commerciale, senza
+-- ricevuta associativa (esterni_fatture.test.sql)
+INSERT INTO public.members (client_id, member_number, admitted_on)
+SELECT id, 'RC-0001', CURRENT_DATE - 30 FROM public.clients WHERE email = 'socia@test.kalos';
+
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000001","role":"authenticated"}';
 

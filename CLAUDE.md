@@ -856,14 +856,15 @@ mano l'utente con Aruba e poi la segna come emessa.
 | `staff_set_external_participant(p_client_id, p_reason, p_billing_name, p_billing_fiscal_code, p_billing_street, p_billing_zip, p_billing_city, p_billing_province, p_billing_email?, p_ends_on?)` | Staff. `SAVED` (con `client_id`, `starts_on`, `ends_on`), `NOT_STAFF`, `CLIENT_NOT_FOUND`, `REASON_REQUIRED`, `BILLING_REQUIRED`, `INVALID_FISCAL_CODE`, `INVALID_ZIP`, `INVALID_PROVINCE`, `INVALID_EMAIL`, `INVALID_END_DATE`, `ALREADY_MEMBER` (stato `ok`). Rifarla aggiorna i dati e toglie una revoca (che riparte da oggi) |
 | `staff_revoke_external_participant(p_client_id)` | Staff. `REVOKED`, `NOT_STAFF`, `NOT_EXTERNAL`, `ALREADY_REVOKED`; la riga resta |
 | `staff_get_external_pricing()` | Staff. `{ ok, vat_percent }` |
-| `staff_mark_invoice_issued(p_invoice_id, p_invoice_number, p_invoice_date, p_note?)` | Finanze. `ISSUED`, `NOT_FINANCE`, `INVOICE_NOT_FOUND`, `ALREADY_ISSUED`, `INVOICE_CANCELED`, `NUMBER_REQUIRED`, `DATE_REQUIRED`, `BILLING_INCOMPLETE`, `NUMBER_ALREADY_USED` (stesso numero, senza maiuscole, nello stesso anno). La nota si aggiunge |
-| `staff_reopen_invoice(p_invoice_id)` | Finanze. Emessa o annullata → da emettere. `REOPENED`, `NOT_FINANCE`, `INVOICE_NOT_FOUND`, `NOT_ISSUED`, `TRANSACTION_VOID` |
+| `staff_mark_invoice_issued(p_invoice_id, p_invoice_number, p_invoice_date, p_note?)` | Finanze. `ISSUED`, `NOT_FINANCE`, `INVOICE_NOT_FOUND`, `ALREADY_ISSUED`, `INVOICE_CANCELED`, `NUMBER_REQUIRED`, `DATE_REQUIRED`, `BILLING_INCOMPLETE`, `NUMBER_ALREADY_USED` (stesso numero, senza maiuscole, nello stesso anno). La nota data qui sostituisce quella che c'era (il gestionale la precompila); NULL la lascia |
+| `staff_reopen_invoice(p_invoice_id)` | Finanze. Emessa o annullata → da emettere, con l'importo riportato sul netto dei rimborsi. `REOPENED`, `NOT_FINANCE`, `INVOICE_NOT_FOUND`, `NOT_ISSUED`, `TRANSACTION_VOID` |
 | `staff_cancel_invoice(p_invoice_id, p_reason)` | Finanze. `CANCELED`, `NOT_FINANCE`, `REASON_REQUIRED`, `INVOICE_NOT_FOUND`, `ALREADY_ISSUED` (una emessa si riapre o si fa la nota di credito), `ALREADY_CANCELED` |
 | `staff_update_invoice_billing(p_invoice_id, p_billing_name, p_billing_fiscal_code, p_billing_street, p_billing_zip, p_billing_city, p_billing_province, p_billing_email?)` | Finanze, solo da emettere. `SAVED`, `NOT_FINANCE`, `INVOICE_NOT_FOUND`, `ALREADY_ISSUED`, `INVOICE_CANCELED` e gli errori dei dati |
 
 - **Lo staff con la deroga passa:** `staff_book_lesson`, `staff_book_event`, `staff_register_payment` e
   il trigger `subscriptions_member_gate` usano `internal.staff_gate_response` (NULL se
-  `internal.external_active`, altrimenti `member_gate_response`). Le funzioni dell'app
+  `internal.external_active`, altrimenti `member_gate_response`). Per lezioni ed eventi futuri la
+  deroga deve valere anche quel giorno: «Fino al» non lascia prenotare oltre la sua data. Le funzioni dell'app
   (`book_lesson`, `book_event`, `prepare_my_*`, `lesson_booking_obstacle`, `create_trial_booking`) non
   cambiano: l'esterno dall'app riceve ancora `NOT_A_MEMBER`.
 - **`staff_register_payment`:** risponde in più `commercial` (boolean) e `invoice_id` (la fattura da
@@ -879,13 +880,18 @@ mano l'utente con Aruba e poi la segna come emessa.
 - **`staff_update_booking_status`:** la presenza si segna sempre (non è un pagamento); via
   `MEMBERSHIP_NOT_APPROVED`.
 - **Rete di sicurezza** (trigger su `transactions`): `transactions_mark_commercial` (BEFORE INSERT o
-  UPDATE di stato, scheda, data, tipo) segna `is_commercial` su abbonamenti ed eventi di chi non era
-  sociə alla data (`internal.is_member_on`: conta il giorno), dal 19/08/2026, e su `kind = 'commercial'`;
-  non toglie mai il segno. `transactions_commercial_invoice` (AFTER INSERT o UPDATE di stato e
-  `is_commercial`) crea la fattura da emettere quando l'incasso commerciale è pagato (anche
-  rimborsato), con l'IVA del momento; con l'incasso annullato (o non più commerciale) annulla quella
-  ancora da emettere. `receipts_note_commercial`: una ricevuta associativa emessa per un incasso
-  commerciale (il webhook di Stripe la emette con `issue_receipt_core`) finisce nella nota.
+  UPDATE di stato, scheda, data, tipo, `is_commercial`) segna `is_commercial` su abbonamenti ed eventi
+  di chi non era sociə alla data (`internal.is_member_on`: conta il giorno), dal 19/08/2026, e su
+  `kind = 'commercial'`; **il segno non si toglie**, nemmeno con una modifica diretta della riga.
+  `transactions_commercial_invoice` (AFTER INSERT o UPDATE di stato, `is_commercial`, importo; anche
+  sulle righe di rimborso) crea la fattura da emettere quando l'incasso commerciale è pagato, sul
+  **netto dei rimborsi** (`internal.transaction_net_cents`) e con l'IVA del momento; con l'incasso
+  annullato annulla quella ancora da emettere. `internal.sync_commercial_invoice`: una fattura da
+  emettere segue i rimborsi (importo e IVA sul netto; rimborsato tutto → annullata «Incasso
+  rimborsato», e torna da emettere se il rimborso si annulla); una già emessa non si tocca (nota di
+  credito a mano). **`internal.stripe_issue_receipt`** (webhook) non emette la ricevuta associativa
+  per un'entrata commerciale. `receipts_note_commercial`: una ricevuta associativa emessa comunque
+  (prima della regola, o da `issue_receipt_core`) finisce nella nota.
 - **Rendiconto:** `internal.income_voce` non cambia, ma un abbonamento o un evento di chi non è sociə
   ora è commerciale: va in **E-B3** (B, prestazioni e cessioni a terzi) e non più in E-A7; con la
   voce scelta a mano vince quella. L'importo è IVA inclusa.
@@ -898,7 +904,7 @@ mano l'utente con Aruba e poi la segna come emessa.
   `staffRevokeExternalParticipant`, `staffGetExternalPricing`, `staffMarkInvoiceIssued`,
   `staffReopenInvoice`, `staffCancelInvoice`, `staffUpdateInvoiceBilling` e i loro tipi
   (`BillingDetails`, `CommercialInvoiceStatus`, …).
-- Test: `supabase/tests/esterni_fatture.test.sql` (56), `access_model.test.sql`; aggiornati `finanze`
+- Test: `supabase/tests/esterni_fatture.test.sql` (69), `access_model.test.sql`; aggiornati `finanze`
   (B3 al posto di A7), `receipts`, `soci_incassi`, `sessione9`, `sessione10`, `verifica_30_09` (incassi con
   ricevuta o «da saldare» pagabili dall'app: da sociə, o donazioni).
 

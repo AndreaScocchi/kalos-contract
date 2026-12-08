@@ -222,24 +222,28 @@ COMMENT ON FUNCTION "internal"."external_active"("uuid", "date") IS
     'La deroga «esterno» della scheda è attiva quel giorno (09/12/2026).';
 
 -- Il controllo dei soci per le funzioni dello staff: un esterno con la deroga attiva passa.
-CREATE OR REPLACE FUNCTION "internal"."staff_gate_response"("p_client_id" "uuid")
+-- `p_on` è il giorno dell'attività (lezione, evento): la deroga deve valere oggi e quel giorno, così
+-- «Fino al» non lascia prenotare oltre la sua data.
+CREATE OR REPLACE FUNCTION "internal"."staff_gate_response"("p_client_id" "uuid", "p_on" "date" DEFAULT NULL)
     RETURNS "jsonb"
     LANGUAGE "plpgsql"
     STABLE SECURITY DEFINER
     SET "search_path" TO 'public'
     AS $$
 BEGIN
-    IF p_client_id IS NOT NULL AND "internal"."external_active"(p_client_id) THEN
+    IF p_client_id IS NOT NULL AND "internal"."external_active"(p_client_id)
+       AND (p_on IS NULL OR p_on <= "internal"."rome_today"()
+            OR "internal"."external_active"(p_client_id, p_on)) THEN
         RETURN NULL;
     END IF;
     RETURN "internal"."member_gate_response"(p_client_id);
 END;
 $$;
 
-ALTER FUNCTION "internal"."staff_gate_response"("uuid") OWNER TO "postgres";
-REVOKE ALL ON FUNCTION "internal"."staff_gate_response"("uuid") FROM PUBLIC, "anon", "authenticated";
-COMMENT ON FUNCTION "internal"."staff_gate_response"("uuid") IS
-    'Come member_gate_response, ma NULL (passa) per chi ha la deroga «esterno» attiva. Solo per le funzioni dello staff (09/12/2026).';
+ALTER FUNCTION "internal"."staff_gate_response"("uuid", "date") OWNER TO "postgres";
+REVOKE ALL ON FUNCTION "internal"."staff_gate_response"("uuid", "date") FROM PUBLIC, "anon", "authenticated";
+COMMENT ON FUNCTION "internal"."staff_gate_response"("uuid", "date") IS
+    'Come member_gate_response, ma NULL (passa) per chi ha la deroga «esterno» attiva oggi e, se dato, il giorno dell''attività. Solo per le funzioni dello staff (09/12/2026).';
 
 -- Un incasso di attività di questa scheda passa dalla deroga: entrata commerciale.
 CREATE OR REPLACE FUNCTION "internal"."payment_is_external"("p_client_id" "uuid")
@@ -339,6 +343,12 @@ CREATE OR REPLACE FUNCTION "internal"."transactions_mark_commercial"()
 DECLARE
     v_start date;
 BEGIN
+    -- Un'entrata commerciale resta tale: nemmeno una modifica diretta della riga toglie il segno
+    IF TG_OP = 'UPDATE' AND OLD.is_commercial THEN
+        NEW.is_commercial := true;
+        RETURN NEW;
+    END IF;
+
     IF NEW.is_commercial OR NEW.refund_of_id IS NOT NULL THEN
         RETURN NEW;
     END IF;
@@ -369,12 +379,79 @@ REVOKE ALL ON FUNCTION "internal"."transactions_mark_commercial"() FROM PUBLIC, 
 
 DROP TRIGGER IF EXISTS "transactions_mark_commercial" ON "public"."transactions";
 CREATE TRIGGER "transactions_mark_commercial"
-    BEFORE INSERT OR UPDATE OF "status", "client_id", "occurred_on", "kind" ON "public"."transactions"
+    BEFORE INSERT OR UPDATE OF "status", "client_id", "occurred_on", "kind", "is_commercial" ON "public"."transactions"
     FOR EACH ROW EXECUTE FUNCTION "internal"."transactions_mark_commercial"();
 
--- Dopo: un incasso commerciale pagato ha la sua fattura da emettere; annullato (o non più
--- commerciale), la fattura non ancora emessa si annulla. Una fattura già emessa non si tocca: si
--- sistema a mano (nota di credito).
+-- Il netto di un incasso: l'importo meno i rimborsi validi (come `internal.recompute_refund_status`,
+-- che non conta solo quelli `void`).
+CREATE OR REPLACE FUNCTION "internal"."transaction_net_cents"("p_transaction_id" "uuid")
+    RETURNS integer
+    LANGUAGE "sql"
+    STABLE
+    SET "search_path" TO 'public'
+    AS $$
+    SELECT t.amount_cents - COALESCE((
+               SELECT SUM(-r.amount_cents)::integer FROM public.transactions r
+                WHERE r.refund_of_id = t.id AND r.status <> 'void'), 0)
+      FROM public.transactions t WHERE t.id = p_transaction_id;
+$$;
+
+ALTER FUNCTION "internal"."transaction_net_cents"("uuid") OWNER TO "postgres";
+REVOKE ALL ON FUNCTION "internal"."transaction_net_cents"("uuid") FROM PUBLIC, "anon", "authenticated";
+
+-- Una fattura non ancora emessa segue i rimborsi: importo e IVA sul netto; rimborsato tutto, si
+-- annulla («Incasso rimborsato»), e torna da emettere se il rimborso poi non riesce. Una fattura già
+-- emessa non si tocca: la pagina mostra il rimborso e si sistema a mano (nota di credito).
+CREATE OR REPLACE FUNCTION "internal"."sync_commercial_invoice"("p_transaction_id" "uuid")
+    RETURNS void
+    LANGUAGE "plpgsql"
+    SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+DECLARE
+    v_inv     public.commercial_invoices%ROWTYPE;
+    v_net     integer;
+    v_taxable integer;
+BEGIN
+    SELECT * INTO v_inv FROM public.commercial_invoices WHERE transaction_id = p_transaction_id FOR UPDATE;
+    IF NOT FOUND OR v_inv.status = 'issued' THEN
+        RETURN;
+    END IF;
+    IF EXISTS (SELECT 1 FROM public.transactions WHERE id = p_transaction_id AND status = 'void') THEN
+        RETURN;
+    END IF;
+    IF v_inv.status = 'canceled' AND v_inv.cancel_reason IS DISTINCT FROM 'Incasso rimborsato' THEN
+        RETURN;
+    END IF;
+
+    v_net := COALESCE("internal"."transaction_net_cents"(p_transaction_id), 0);
+    IF v_net <= 0 THEN
+        IF v_inv.status = 'to_issue' THEN
+            UPDATE public.commercial_invoices
+               SET status = 'canceled', cancel_reason = 'Incasso rimborsato'
+             WHERE id = v_inv.id;
+        END IF;
+        RETURN;
+    END IF;
+
+    v_taxable := round(v_net::numeric * 100 / (100 + v_inv.vat_percent))::integer;
+    UPDATE public.commercial_invoices
+       SET status = 'to_issue',
+           cancel_reason = NULL,
+           total_cents = v_net,
+           taxable_cents = v_taxable,
+           vat_cents = v_net - v_taxable
+     WHERE id = v_inv.id
+       AND (status <> 'to_issue' OR total_cents <> v_net);
+END;
+$$;
+
+ALTER FUNCTION "internal"."sync_commercial_invoice"("uuid") OWNER TO "postgres";
+REVOKE ALL ON FUNCTION "internal"."sync_commercial_invoice"("uuid") FROM PUBLIC, "anon", "authenticated";
+
+-- Dopo: un incasso commerciale pagato ha la sua fattura da emettere, sul netto dei rimborsi;
+-- annullato, la fattura non ancora emessa si annulla; un rimborso (riga nuova o annullata) la
+-- ricalcola. Una fattura già emessa non si tocca: si sistema a mano (nota di credito).
 CREATE OR REPLACE FUNCTION "internal"."transactions_commercial_invoice"()
     RETURNS trigger
     LANGUAGE "plpgsql"
@@ -386,8 +463,10 @@ DECLARE
     v_taxable   integer;
     v_ep        public.external_participants%ROWTYPE;
     v_receipt   text;
+    v_net       integer;
 BEGIN
     IF NEW.refund_of_id IS NOT NULL THEN
+        PERFORM "internal"."sync_commercial_invoice"(NEW.refund_of_id);
         RETURN NULL;
     END IF;
 
@@ -409,15 +488,24 @@ BEGIN
         RETURN NULL;
     END IF;
 
-    IF NEW.status NOT IN ('paid', 'partially_refunded', 'refunded')
-       OR EXISTS (SELECT 1 FROM public.commercial_invoices WHERE transaction_id = NEW.id) THEN
+    IF NEW.status NOT IN ('paid', 'partially_refunded', 'refunded') THEN
+        RETURN NULL;
+    END IF;
+    IF EXISTS (SELECT 1 FROM public.commercial_invoices WHERE transaction_id = NEW.id) THEN
+        PERFORM "internal"."sync_commercial_invoice"(NEW.id);
+        RETURN NULL;
+    END IF;
+
+    -- Rimborsato tutto prima che la fattura nascesse: niente da fatturare
+    v_net := COALESCE("internal"."transaction_net_cents"(NEW.id), NEW.amount_cents);
+    IF v_net <= 0 THEN
         RETURN NULL;
     END IF;
 
     SELECT commercial_vat_percent INTO v_vat FROM public.association_settings WHERE id = true;
     v_vat := COALESCE(v_vat, 22);
     -- Il totale è IVA inclusa: si scorpora
-    v_taxable := round(NEW.amount_cents::numeric * 100 / (100 + v_vat))::integer;
+    v_taxable := round(v_net::numeric * 100 / (100 + v_vat))::integer;
 
     SELECT * INTO v_ep FROM public.external_participants WHERE client_id = NEW.client_id;
 
@@ -435,7 +523,7 @@ BEGIN
         NEW.id, NEW.client_id,
         v_ep.billing_name, v_ep.billing_fiscal_code, v_ep.billing_street, v_ep.billing_zip,
         v_ep.billing_city, v_ep.billing_province, v_ep.billing_email,
-        NEW.amount_cents, v_vat, v_taxable, NEW.amount_cents - v_taxable,
+        v_net, v_vat, v_taxable, v_net - v_taxable,
         CASE WHEN v_receipt IS NOT NULL THEN "internal"."commercial_receipt_note"(v_receipt) END
     )
     ON CONFLICT ("transaction_id") DO NOTHING;
@@ -449,11 +537,33 @@ REVOKE ALL ON FUNCTION "internal"."transactions_commercial_invoice"() FROM PUBLI
 
 DROP TRIGGER IF EXISTS "transactions_commercial_invoice" ON "public"."transactions";
 CREATE TRIGGER "transactions_commercial_invoice"
-    AFTER INSERT OR UPDATE OF "status", "is_commercial" ON "public"."transactions"
+    AFTER INSERT OR UPDATE OF "status", "is_commercial", "amount_cents" ON "public"."transactions"
     FOR EACH ROW EXECUTE FUNCTION "internal"."transactions_commercial_invoice"();
 
--- Una ricevuta emessa dopo (il webhook di Stripe la emette con internal.issue_receipt_core, che non
--- conosce le entrate commerciali): la fattura da emettere lo dice.
+-- Il webhook di Stripe emette la ricevuta con questa funzione: su un'entrata commerciale non la
+-- emette più (ci va la fattura). Il resto come nella 20260928120200.
+CREATE OR REPLACE FUNCTION "internal"."stripe_issue_receipt"("p_transaction_id" "uuid", "p_causale" "text", "p_stripe_payment_id" "uuid")
+    RETURNS void
+    LANGUAGE "plpgsql"
+    SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+DECLARE
+    v_receipt jsonb;
+BEGIN
+    IF EXISTS (SELECT 1 FROM public.transactions WHERE id = p_transaction_id AND is_commercial) THEN
+        RETURN;
+    END IF;
+    v_receipt := "internal"."issue_receipt_core"(p_transaction_id, p_causale, NULL);
+    IF COALESCE((v_receipt->>'ok')::boolean, false) = false
+       AND COALESCE(v_receipt->>'reason', '') <> 'RECEIPT_ALREADY_ISSUED' THEN
+        RAISE EXCEPTION 'Ricevuta non emessa per il pagamento %: %', p_stripe_payment_id, v_receipt->>'reason';
+    END IF;
+END;
+$$;
+
+-- Una ricevuta emessa comunque (prima di questa regola, o da issue_receipt_core chiamata
+-- direttamente): la fattura da emettere lo dice.
 CREATE OR REPLACE FUNCTION "internal"."receipts_note_commercial"()
     RETURNS trigger
     LANGUAGE "plpgsql"
@@ -527,8 +637,10 @@ BEGIN
   -- l'interruttore acceso prenota solo chi è sociə ammessə con la quota dell'anno versata.
   -- Le prove gratuite passano da book_trial_lesson / staff_book_trial.
   -- Dal 09/12/2026 passa anche chi partecipa come esterno (deroga dello staff, entrata commerciale).
-  IF "internal"."staff_gate_response"(p_client_id) IS NOT NULL THEN
-    RETURN "internal"."staff_gate_response"(p_client_id);
+  IF "internal"."staff_gate_response"(p_client_id,
+       (SELECT (l.starts_at AT TIME ZONE 'Europe/Rome')::date FROM public.lessons l WHERE l.id = p_lesson_id)) IS NOT NULL THEN
+    RETURN "internal"."staff_gate_response"(p_client_id,
+       (SELECT (l.starts_at AT TIME ZONE 'Europe/Rome')::date FROM public.lessons l WHERE l.id = p_lesson_id));
   END IF;
 
   -- Lock lesson and get activity_id
@@ -745,8 +857,10 @@ BEGIN
   -- a pagamento serve essere sociə ammessə con la quota dell'anno versata.
   -- Dal 09/12/2026 passa anche chi partecipa come esterno (deroga dello staff, entrata commerciale).
   IF COALESCE((SELECT e.price_cents FROM public.events e WHERE e.id = p_event_id), 0) > 0
-     AND "internal"."staff_gate_response"(p_client_id) IS NOT NULL THEN
-    RETURN "internal"."staff_gate_response"(p_client_id);
+     AND "internal"."staff_gate_response"(p_client_id,
+           (SELECT (e.starts_at AT TIME ZONE 'Europe/Rome')::date FROM public.events e WHERE e.id = p_event_id)) IS NOT NULL THEN
+    RETURN "internal"."staff_gate_response"(p_client_id,
+           (SELECT (e.starts_at AT TIME ZONE 'Europe/Rome')::date FROM public.events e WHERE e.id = p_event_id));
   END IF;
 
   -- Verifica che non sia già prenotato dal cliente (solo prenotazioni attive)
@@ -1512,7 +1626,8 @@ BEGIN
            invoice_date = p_invoice_date,
            issued_by = auth.uid(),
            issued_at = now(),
-           note = CASE WHEN v_note IS NULL THEN note ELSE concat_ws(E'\n', note, v_note) END
+           -- Il gestionale precompila la nota con quella che c'è: questa la sostituisce (NULL la lascia)
+           note = CASE WHEN p_note IS NULL THEN note ELSE v_note END
      WHERE id = v_inv.id;
 
     RETURN jsonb_build_object('ok', true, 'reason', 'ISSUED', 'invoice_id', v_inv.id);
@@ -1558,6 +1673,8 @@ BEGIN
            issued_at = NULL,
            cancel_reason = NULL
      WHERE id = v_inv.id;
+    -- I rimborsi arrivati dopo l'emissione: importo e IVA tornano sul netto
+    PERFORM "internal"."sync_commercial_invoice"(v_inv.transaction_id);
 
     RETURN jsonb_build_object('ok', true, 'reason', 'REOPENED', 'invoice_id', v_inv.id);
 END;

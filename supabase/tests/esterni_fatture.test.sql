@@ -5,7 +5,7 @@
 -- diventa commerciale da solo. La presenza si segna sempre.
 
 BEGIN;
-SELECT plan(56);
+SELECT plan(69);
 
 -- ── Persone ──────────────────────────────────────────────────────────────────
 INSERT INTO auth.users (id, email, raw_user_meta_data, aud, role) VALUES
@@ -337,6 +337,79 @@ SELECT is(public.staff_book_lesson('5f000000-0000-0000-0000-000000000001', (SELE
 SELECT is(
   public.staff_get_member_statuses(ARRAY[(SELECT esterna FROM ef)])->'externals',
   '{}'::jsonb, 'e non è più fra gli esterni');
+RESET ROLE;
+
+-- ═════════════════════════════════════════════════════════════════════════════
+-- 8. Dopo la revisione: segno fisso, rimborsi, webhook, nota, «Fino al»
+-- ═════════════════════════════════════════════════════════════════════════════
+
+-- Il segno commerciale non si toglie neanche scrivendo la riga
+UPDATE public.transactions SET is_commercial = false WHERE id = '9f000000-0000-0000-0000-000000000001';
+SELECT is((SELECT is_commercial FROM public.transactions WHERE id = '9f000000-0000-0000-0000-000000000001'),
+  true, 'un''entrata commerciale resta tale anche con una modifica diretta');
+
+-- I rimborsi: la fattura da emettere segue il netto
+INSERT INTO public.transactions (id, client_id, kind, amount_cents, method, source, status, occurred_on)
+SELECT '9f000000-0000-0000-0000-000000000005', terza, 'event', 2440, 'cash', 'studio', 'paid', CURRENT_DATE FROM ef;
+SELECT is(
+  (SELECT concat_ws('|', status, total_cents, taxable_cents, vat_cents) FROM public.commercial_invoices
+    WHERE transaction_id = '9f000000-0000-0000-0000-000000000005'),
+  'to_issue|2440|2000|440', 'la fattura nasce sull''incasso intero');
+
+SELECT internal.refund_transaction_core('9f000000-0000-0000-0000-000000000005', 1220, 'Prova', NULL, CURRENT_DATE);
+SELECT is(
+  (SELECT concat_ws('|', status, total_cents, taxable_cents, vat_cents) FROM public.commercial_invoices
+    WHERE transaction_id = '9f000000-0000-0000-0000-000000000005'),
+  'to_issue|1220|1000|220', 'un rimborso parziale porta la fattura sul netto');
+
+SELECT internal.refund_transaction_core('9f000000-0000-0000-0000-000000000005', 700, 'Prova', NULL, CURRENT_DATE);
+SELECT is(
+  (SELECT concat_ws('|', status, total_cents, taxable_cents, vat_cents) FROM public.commercial_invoices
+    WHERE transaction_id = '9f000000-0000-0000-0000-000000000005'),
+  'to_issue|520|426|94', '…anche il secondo, che non cambia lo stato dell''incasso');
+
+SELECT internal.refund_transaction_core('9f000000-0000-0000-0000-000000000005', 520, 'Prova', NULL, CURRENT_DATE);
+SELECT is(
+  (SELECT concat_ws('|', status, cancel_reason) FROM public.commercial_invoices
+    WHERE transaction_id = '9f000000-0000-0000-0000-000000000005'),
+  'canceled|Incasso rimborsato', 'rimborsato tutto, la fattura da emettere si annulla');
+
+UPDATE public.transactions SET status = 'void'
+ WHERE refund_of_id = '9f000000-0000-0000-0000-000000000005' AND amount_cents = -520;
+SELECT is(
+  (SELECT concat_ws('|', status, total_cents) FROM public.commercial_invoices
+    WHERE transaction_id = '9f000000-0000-0000-0000-000000000005'),
+  'to_issue|520', 'un rimborso annullato la rimette da emettere');
+
+-- Il webhook di Stripe non emette la ricevuta associativa su un'entrata commerciale
+SELECT internal.stripe_issue_receipt('9f000000-0000-0000-0000-000000000005', NULL, NULL);
+SELECT is((SELECT count(*)::int FROM public.receipts WHERE transaction_id = '9f000000-0000-0000-0000-000000000005'),
+  0, 'il webhook non emette la ricevuta associativa per un''entrata commerciale');
+
+SET LOCAL ROLE authenticated;
+SET LOCAL request.jwt.claims = '{"sub":"1f000000-0000-0000-0000-000000000005","role":"authenticated"}';
+
+-- La nota scritta all'emissione sostituisce quella precompilata (non si ripete)
+SELECT is(public.staff_update_invoice_billing(
+    (SELECT id FROM public.commercial_invoices WHERE transaction_id = '9f000000-0000-0000-0000-000000000003'),
+    'Terza Fatture', '01292700315', 'Via Verdi 2', '34074', 'Monfalcone', 'GO')->>'reason',
+  'SAVED', 'dati completati');
+SELECT is(public.staff_mark_invoice_issued(
+    (SELECT id FROM public.commercial_invoices WHERE transaction_id = '9f000000-0000-0000-0000-000000000003'),
+    'FPR 2/26', CURRENT_DATE, 'Nota rivista')->>'reason',
+  'ISSUED', 'emessa con la nota rivista');
+SELECT is((SELECT note FROM public.commercial_invoices WHERE transaction_id = '9f000000-0000-0000-0000-000000000003'),
+  'Nota rivista', 'la nota è quella scritta all''emissione, senza ripetere la precedente');
+
+-- «Fino al»: la deroga deve valere anche il giorno della lezione o dell'evento
+SELECT is(public.staff_set_external_participant((SELECT terza FROM ef), 'Solo per questa settimana',
+    'Terza Fatture', '01292700315', 'Via Verdi 2', '34074', 'Monfalcone', 'GO', NULL,
+    internal.rome_today() + 2)->>'reason',
+  'SAVED', 'una deroga fino a dopodomani');
+SELECT is(public.staff_book_lesson('5f000000-0000-0000-0000-000000000001', (SELECT terza FROM ef))->>'reason',
+  'NOT_A_MEMBER', 'non lascia prenotare una lezione dopo la sua fine');
+SELECT is(public.staff_book_event('6f000000-0000-0000-0000-000000000001', (SELECT terza FROM ef))->>'reason',
+  'NOT_A_MEMBER', '…né un evento a pagamento');
 RESET ROLE;
 
 SELECT * FROM finish();

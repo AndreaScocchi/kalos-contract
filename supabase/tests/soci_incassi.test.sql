@@ -3,7 +3,7 @@
 -- vedevano le Finanze (E3, fino al 22/10/2026): per questo i test girano con il ruolo `operator`, non admin.
 
 BEGIN;
-SELECT plan(18);
+SELECT plan(20);
 
 INSERT INTO auth.users (id, email, raw_user_meta_data, aud, role) VALUES
   ('14000000-0000-0000-0000-000000000001', 'operatrice@test.kalos', '{"full_name":"Operatrice Test"}', 'authenticated', 'authenticated'),
@@ -60,7 +60,20 @@ SELECT is(
 SELECT is(
   public.staff_get_member_statuses(ARRAY[(SELECT id FROM public.clients WHERE email = 'nuova@test.kalos')])
     #>> ARRAY['statuses', (SELECT id FROM public.clients WHERE email = 'nuova@test.kalos')::text],
-  'fee_unpaid', 'con la domanda ma senza quota lo stato è fee_unpaid'
+  'pending_admission', 'con la domanda in attesa della delibera lo stato è pending_admission'
+);
+
+SELECT is(
+  public.staff_pay_member_fee((SELECT id FROM public.clients WHERE email = 'nuova@test.kalos'), 2026)->>'reason',
+  'PENDING_ADMISSION', 'prima della delibera la quota non si incassa, neanche dallo staff (08/12/2026)'
+);
+
+SELECT is(
+  public.staff_decide_member_applications(
+    ARRAY(SELECT a.id FROM public.member_applications a JOIN public.clients c ON c.id = a.client_id
+           WHERE c.email = 'nuova@test.kalos' AND a.status = 'pending'),
+    true, CURRENT_DATE)->>'reason',
+  'APPROVED', 'il Consiglio Direttivo ammette la nuova socia'
 );
 
 SELECT is(
@@ -80,7 +93,7 @@ SELECT is(
     WHERE t.client_id = (SELECT id FROM public.clients WHERE email = 'nuova@test.kalos')
       AND t.kind = 'membership_fee'),
   'NVSSCI90E41F356X | Via Roma 1, 34077 Ronchi dei Legionari (GO)',
-  'la ricevuta della quota, pagata prima della delibera, ha già codice fiscale e indirizzo della domanda'
+  'la ricevuta della quota, pagata dopo la delibera, ha codice fiscale e indirizzo della domanda'
 );
 
 SELECT is(
@@ -105,7 +118,7 @@ SELECT is(
 SELECT is(
   public.staff_get_member_statuses(ARRAY[(SELECT id FROM public.clients WHERE email = 'nuova@test.kalos')])
     #>> ARRAY['statuses', (SELECT id FROM public.clients WHERE email = 'nuova@test.kalos')::text],
-  'pending_admission', 'con la quota pagata e la domanda aperta lo stato è pending_admission'
+  'ok', 'ammessa e con la quota pagata: in regola'
 );
 
 -- ─────────────────────────────────────────────────────────────────────────────

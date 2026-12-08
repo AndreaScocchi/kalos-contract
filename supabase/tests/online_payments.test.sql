@@ -6,7 +6,7 @@
 -- pagamento, niente ricevuta sui doppioni, niente pagamenti di prova nel registro vero.
 
 BEGIN;
-SELECT plan(48);
+SELECT plan(50);
 
 INSERT INTO auth.users (id, email, raw_user_meta_data, aud, role) VALUES
   ('15000000-0000-0000-0000-000000000001', 'socia@test.kalos', '{"full_name":"Socia Online"}', 'authenticated', 'authenticated'),
@@ -46,7 +46,26 @@ SELECT is(
     'accepted_statute', true, 'accepted_privacy', true))->>'ok',
   'true', 'la domanda dal sito si invia');
 
+SELECT is(public.prepare_my_fee_payment(2026)->>'reason', 'PENDING_ADMISSION',
+  'con la domanda in attesa della delibera la quota non si paga ancora (08/12/2026)');
+
 RESET ROLE;
+
+-- Il Consiglio Direttivo ammette la socia (come staff_decide_member_applications)
+UPDATE public.member_applications a SET status = 'approved', decided_at = now(), resolution_date = CURRENT_DATE
+  FROM public.clients c
+ WHERE c.id = a.client_id AND c.email = 'socia@test.kalos' AND a.status = 'pending';
+INSERT INTO public.members (client_id, member_number, application_id, admitted_on, resolution_date)
+SELECT a.client_id, internal.next_member_number(2026), a.id, CURRENT_DATE, CURRENT_DATE
+  FROM public.member_applications a JOIN public.clients c ON c.id = a.client_id
+ WHERE c.email = 'socia@test.kalos';
+
+SELECT is(
+  (SELECT count(*)::int FROM public.notification_queue q JOIN public.clients c ON c.id = q.client_id
+    WHERE c.email = 'socia@test.kalos' AND q.category = 'member_application_decided'
+      AND q.title = 'Benvenutə in Studio Kalòs!'),
+  1, 'all''ammissione parte la conferma, con l''invito a versare la quota');
+
 UPDATE public.association_years SET fee_cents = NULL WHERE year = 2026;
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claims = '{"sub":"15000000-0000-0000-0000-000000000001","role":"authenticated"}';
@@ -60,7 +79,7 @@ SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claims = '{"sub":"15000000-0000-0000-0000-000000000001","role":"authenticated"}';
 
 SELECT is((public.prepare_my_fee_payment(2026)->>'amount_cents')::int, 2500,
-  'con la domanda e l''importo deliberato il checkout si prepara, con l''importo deciso dal database');
+  'ammessa e con l''importo deliberato: il checkout si prepara, con l''importo deciso dal database');
 
 SELECT is(public.issue_receipt((SELECT id FROM public.transactions LIMIT 1))->>'reason', 'NOT_STAFF',
   'emettere ricevute resta cosa dello staff');

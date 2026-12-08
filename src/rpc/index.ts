@@ -593,6 +593,25 @@ export type MembershipStatus =
 /** Stato della quota associativa dell'anno in corso. */
 export type MemberFeeStatus = 'none' | 'due' | 'paid' | 'waived' | 'refunded';
 
+/**
+ * Cosa può fare la persona, deciso dal database (`internal.member_booking_status`). Dal 08/12/2026
+ * il percorso è domanda → ammissione → quota → attività:
+ * - `ok`                 sociə ammessə con la quota dell'anno versata (o esonerata): prenota e paga
+ * - `fee_due_grace`      sociə ammessə, quota dell'anno da versare: può pagare solo la quota
+ * - `fee_overdue`        sociə ammessə, quota non versata oltre il termine (decadenza)
+ * - `pending_admission`  domanda in attesa della delibera: nessun pagamento
+ * - `no_application`, `ceased`
+ * - `fee_unpaid`         non esce più dal 08/12/2026 (era: domanda senza quota)
+ */
+export type MemberGate =
+  | 'ok'
+  | 'fee_due_grace'
+  | 'fee_overdue'
+  | 'pending_admission'
+  | 'no_application'
+  | 'ceased'
+  | 'fee_unpaid';
+
 /** Dati della domanda di ammissione. I campi del genitore servono solo per i minorenni. */
 export type SubmitMemberApplicationParams = {
   year?: number;
@@ -644,6 +663,10 @@ export type GetMyMembershipStatusResult = {
   application_status?: string | null;
   fee_status?: MemberFeeStatus;
   fee_cents?: number | null;
+  /** Dal 08/12/2026: cosa può fare, deciso dal database */
+  member_gate?: MemberGate;
+  /** Dal 08/12/2026: se la regola «solo soci» è accesa */
+  members_only?: boolean;
 };
 
 export type GetMyMemberCardResult = {
@@ -784,6 +807,7 @@ export async function getMyMemberCard(
  * Motivi per cui la propria quota non si può pagare online adesso.
  * - `PAYMENTS_DISABLED`   pagamenti online spenti (interruttore `payments`)
  * - `NO_APPLICATION`      né sociə né domanda di ammissione in corso
+ * - `PENDING_ADMISSION`   domanda in attesa della delibera: la quota si paga dopo l'ammissione (08/12/2026)
  * - `YEAR_NOT_OPEN`       l'anno associativo non accetta quote
  * - `FEE_AMOUNT_NOT_SET`  il Consiglio Direttivo non ha ancora deliberato l'importo
  * - `NOTHING_TO_PAY`      quota deliberata a zero
@@ -793,6 +817,7 @@ export type PrepareMyFeePaymentReason =
   | 'NOT_AUTHENTICATED'
   | 'PAYMENTS_DISABLED'
   | 'NO_APPLICATION'
+  | 'PENDING_ADMISSION'
   | 'YEAR_NOT_OPEN'
   | 'FEE_AMOUNT_NOT_SET'
   | 'NOTHING_TO_PAY'
@@ -971,6 +996,8 @@ export type PreparePurchaseReason =
   | 'CLIENT_NOT_FOUND'
   | 'NOT_A_MEMBER'
   | 'MEMBERSHIP_FEE_DUE'
+  /** Domanda in attesa della delibera del Consiglio Direttivo (08/12/2026) */
+  | 'PENDING_ADMISSION'
   | 'PLAN_NOT_FOUND'
   | 'PLAN_NOT_SOLD_IN_APP'
   | 'BOOKING_NOT_FOUND'

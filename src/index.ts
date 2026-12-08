@@ -91,6 +91,7 @@ export type {
   PassActionResult,
   MembershipStatus,
   MemberFeeStatus,
+  MemberGate,
   SubmitMemberApplicationParams,
   SubmitMemberApplicationResult,
   GetMyMembershipStatusResult,

@@ -126,9 +126,28 @@ SELECT is(
   'SUBMITTED', 'la domanda di ammissione si invia'
 );
 
+-- Percorso dell'associazione (08/12/2026): domanda → ammissione → quota → attività
 SELECT is(
-  (public.book_lesson('30000000-0000-0000-0000-000000000005', NULL))->>'reason', 'MEMBERSHIP_FEE_DUE',
-  'domanda inviata ma quota non pagata: ancora no'
+  (public.book_lesson('30000000-0000-0000-0000-000000000005', '50000000-0000-0000-0000-000000000002'))->>'reason',
+  'PENDING_ADMISSION', 'domanda inviata ma non ancora deliberata: non si prenota'
+);
+RESET ROLE;
+
+SET LOCAL ROLE authenticated;
+SET LOCAL request.jwt.claims = '{"sub":"10000000-0000-0000-0000-000000000003","role":"authenticated"}';
+SELECT is(
+  (public.staff_decide_member_applications(
+     ARRAY(SELECT id FROM public.member_applications WHERE status = 'pending'),
+     true, CURRENT_DATE))->>'reason',
+  'APPROVED', 'il Consiglio Direttivo delibera l''ammissione'
+);
+RESET ROLE;
+
+SET LOCAL ROLE authenticated;
+SET LOCAL request.jwt.claims = '{"sub":"10000000-0000-0000-0000-000000000001","role":"authenticated"}';
+SELECT is(
+  (public.book_lesson('30000000-0000-0000-0000-000000000005', '50000000-0000-0000-0000-000000000002'))->>'reason',
+  'MEMBERSHIP_FEE_DUE', 'ammessə ma senza la quota dell''anno: ancora no'
 );
 RESET ROLE;
 
@@ -139,26 +158,7 @@ SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claims = '{"sub":"10000000-0000-0000-0000-000000000001","role":"authenticated"}';
 SELECT is(
   (public.book_lesson('30000000-0000-0000-0000-000000000005', '50000000-0000-0000-0000-000000000002'))->>'reason', 'BOOKED',
-  'quota pagata: si prenota subito, anche prima della delibera del Consiglio Direttivo'
-);
-RESET ROLE;
-
--- Partecipare però richiede l'ammissione deliberata
-SET LOCAL ROLE authenticated;
-SET LOCAL request.jwt.claims = '{"sub":"10000000-0000-0000-0000-000000000003","role":"authenticated"}';
-SELECT is(
-  (public.staff_update_booking_status(
-     (SELECT b.id FROM public.bookings b
-       WHERE b.lesson_id = '30000000-0000-0000-0000-000000000005' AND b.status = 'booked'),
-     'attended'))->>'reason',
-  'MEMBERSHIP_NOT_APPROVED', 'senza delibera non si può segnare "partecipata"'
-);
-
-SELECT is(
-  (public.staff_decide_member_applications(
-     ARRAY(SELECT id FROM public.member_applications WHERE status = 'pending'),
-     true, CURRENT_DATE))->>'reason',
-  'APPROVED', 'il Consiglio Direttivo delibera l''ammissione'
+  'ammessə e con la quota versata: si prenota'
 );
 RESET ROLE;
 

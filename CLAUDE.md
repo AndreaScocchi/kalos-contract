@@ -231,7 +231,7 @@ npm run verify:migrations   # Check migration integrity
 | `staff_settle_transaction(p_transaction_id, p_method?, p_occurred_on?, p_issue_receipt?, p_causale?)` | Salda un incasso "da saldare": `pending` → `paid` con metodo e data veri, più la ricevuta. Tutto lo staff |
 | `staff_pay_member_fee(p_client_id, p_year, p_amount_cents?, p_method?, p_occurred_on?, p_issue_receipt?, p_note?)` | Quota di un anno in un gesto: crea la riga se manca, rifiuta il doppio pagamento, incasso e ricevuta |
 | `staff_get_member_statuses(p_client_ids[])` | `{ members_only, statuses: { client_id: stato } }` con gli stati di `internal.member_booking_status` |
-| `issue_receipt` (corretta) | Codice fiscale e indirizzo presi anche dalla domanda ancora in attesa: la quota si paga prima della delibera |
+| `issue_receipt` (corretta) | Codice fiscale e indirizzo presi anche dalla domanda ancora in attesa (dal 08/12/2026 la quota si paga solo dopo la delibera) |
 
 **Edge function `receipt-pdf`:** `POST { receipt_id }` con il token dell'utente → PDF della ricevuta,
 ridisegnato dalla riga di `receipts` (dati congelati all'emissione) con `_shared/receiptPdf.ts`, lo
@@ -801,6 +801,43 @@ pulsante, invece che dal SQL Editor di Supabase.
 - Test: `supabase/tests/rendi_amministratore.test.sql` (13), `access_model.test.sql`, `verify-access`
   (+2, senza scritture).
 
+### v0.3.23: il percorso dell'associazione (08/12/2026)
+
+Migrazione `20261208120000`. Richiesta dell'utente, dopo le indicazioni del commercialista del 27/11
+(un pagamento di chi non è sociə, o fatto prima del verbale di ammissione, è un'entrata commerciale):
+**domanda (solo online) → ammissione deliberata con il verbale → conferma alla persona → quota →
+attività.** Ogni passo è bloccato finché non c'è il precedente, anche per lo staff, senza eccezioni.
+Restano aperti a tuttə la **prova gratuita** (interruttore `trial_for_non_members`) e gli **eventi a 0 €**.
+
+- **`internal.member_booking_status`**: con la domanda in attesa lo stato è sempre `pending_admission`
+  (`fee_unpaid` non esce più). Si prenota solo con `ok`: `fee_due_grace` (ammessə, quota dell'anno da
+  versare) e `pending_admission` non passano più. `internal.member_gate_reason(stato)` dà il motivo:
+  `MEMBERSHIP_FEE_DUE`, **`PENDING_ADMISSION`** (nuovo) o `NOT_A_MEMBER`.
+- **Subito, senza interruttore:** `prepare_my_fee_payment` e `staff_pay_member_fee` solo per sociə
+  ammessə (`PENDING_ADMISSION` con la domanda in attesa); la conferma della delibera, trigger
+  `member_applications_queue_decided` → `internal.queue_member_application_decided` (categoria
+  `member_application_decided`, esisteva ma non la accodava nessuno): all'ammissione l'invito a versare
+  la quota, al rifiuto il motivo (statuto, art. 4).
+- **Con `members_only` acceso:** `book_lesson`, `staff_book_lesson`, `lesson_booking_obstacle`
+  (quindi `join_waitlist`), `create_trial_booking` (senza `trial_for_non_members`),
+  `prepare_my_plan_purchase`; `book_event` e `staff_book_event` **solo per gli eventi a pagamento**;
+  `prepare_my_event_payment` anche per le iscrizioni di prima della regola; `staff_register_payment`
+  per `subscription` ed `event` (anche «da saldare»); **trigger `subscriptions_member_gate`** sugli
+  abbonamenti scritti dal gestionale (errore `P0001` con il motivo nel messaggio; non vale per
+  service_role, cioè il webhook di Stripe). `staff_update_booking_status` segna sempre la presenza a
+  una prova.
+- **`get_my_membership_status`**: anno in ora italiana, in più `member_gate` e `members_only`.
+- **Edge function `member-application`**: l'email dopo la domanda non dice più «con la quota puoi già
+  prenotare».
+- `staff_create_member_application` (domanda su carta) resta nel database ma il gestionale non la
+  offre più: la domanda si fa solo online (decisione dell'utente).
+- Tipi: `MemberGate`, `PENDING_ADMISSION` in `PrepareMyFeePaymentReason` e `PreparePurchaseReason`,
+  `member_gate` e `members_only` in `GetMyMembershipStatusResult`.
+- Le quattro funzioni di prenotazione e le altre undici sono copiate dall'ultima definizione,
+  identica alla produzione l'08/12 (impronta md5 del corpo), con il solo controllo dei soci cambiato.
+- Test: `supabase/tests/percorso_soci.test.sql` (26); aggiornati `booking_rules`, `soci_incassi`,
+  `online_payments`.
+
 ### get_my_client_id()
 - Returns current user's client_id
 - **Non crea la scheda cliente**: restituisce NULL se non c'è. La scheda nasce dal trigger su
@@ -892,7 +929,7 @@ pubblici del sito e non scrive nulla. Verifiche: `npm run test:db` e `npm run ve
 
 ## Versioning
 
-Current: **v0.3.22**
+Current: **v0.3.23**
 
 Consumers reference via git tag:
 ```json

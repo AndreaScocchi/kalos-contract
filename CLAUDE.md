@@ -908,6 +908,25 @@ mano l'utente con Aruba e poi la segna come emessa.
   (B3 al posto di A7), `receipts`, `soci_incassi`, `sessione9`, `sessione10`, `verifica_30_09` (incassi con
   ricevuta o «da saldare» pagabili dall'app: da sociə, o donazioni).
 
+### Domanda di ammissione: dati obbligatori (21/12/2026, nessun tag)
+
+Migrazione `20261221120000`. Richiesta dell'utente: il libro soci deve avere tutti i dati. Le domande
+online erano complete; quelle senza dati venivano dalla carta (tolta l'08/12), ma il database le
+accettava ancora.
+- **`internal.member_application_problem(payload)`**: NULL se la domanda è completa, altrimenti la
+  risposta da dare, con i campi in `fields`: `MISSING_REQUIRED_FIELDS` (nome, cognome, codice fiscale,
+  data, luogo e provincia di nascita, residenza, email, telefono), `GUARDIAN_REQUIRED` (dati del
+  genitore, sotto i 18 anni), `INVALID_FISCAL_CODE`. La usano `submit_member_application` e
+  `staff_create_member_application`.
+- **`internal.is_valid_fiscal_code(codice, nascita)`**: forma (anche omocodia), carattere di controllo,
+  corrispondenza con la data di nascita. Le stesse regole stanno nel sito (`utils/codiceFiscale.ts`) e
+  nell'app (`src/domain/fiscalCode.ts`): vanno cambiate insieme.
+- **Eccezione:** il codice fiscale può mancare solo con la provincia «EE» (residenza all'estero).
+- Le domande già registrate non si toccano: il controllo non è un vincolo sulla tabella.
+- Test: `supabase/tests/domanda_dati_obbligatori.test.sql` (24); aggiornati i dati di prova di
+  `booking_rules`, `percorso_soci`, `online_payments`, `soci_incassi`, `verifica_30_09` e degli script
+  `scripts/stripe-local`.
+
 ### get_my_client_id()
 - Returns current user's client_id
 - **Non crea la scheda cliente**: restituisce NULL se non c'è. La scheda nasce dal trigger su

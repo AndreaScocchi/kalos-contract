@@ -121,7 +121,10 @@ SELECT is(
 
 SELECT is(
   (public.submit_member_application(jsonb_build_object(
-    'first_name', 'Cliente', 'last_name', 'Uno', 'birth_date', '1990-01-01',
+    'first_name', 'Cliente', 'last_name', 'Uno', 'birth_date', '1990-01-01', 'fiscal_code', 'NOUCNT90A01F356P',
+    'birth_place', 'Monfalcone', 'birth_province', 'GO', 'address_street', 'Via Roma 1',
+    'address_zip', '34074', 'address_city', 'Monfalcone', 'address_province', 'GO',
+    'email', 'uno@test.kalos', 'phone', '3330000000',
     'accepted_statute', 'true', 'accepted_privacy', 'true')))->>'reason',
   'SUBMITTED', 'la domanda di ammissione si invia'
 );

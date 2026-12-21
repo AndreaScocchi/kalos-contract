@@ -121,7 +121,10 @@ RESET ROLE;
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claims = '{"sub":"1e000000-0000-0000-0000-000000000002","role":"authenticated"}';
 SELECT is(public.submit_member_application(jsonb_build_object(
-    'first_name', 'Domanda', 'last_name', 'Percorso', 'birth_date', '1990-01-01',
+    'first_name', 'Domanda', 'last_name', 'Percorso', 'birth_date', '1990-01-01', 'fiscal_code', 'PRCDND90A01F356B',
+    'birth_place', 'Monfalcone', 'birth_province', 'GO', 'address_street', 'Via Roma 1',
+    'address_zip', '34074', 'address_city', 'Monfalcone', 'address_province', 'GO',
+    'email', 'ps-domanda@test.kalos', 'phone', '3330000000',
     'accepted_statute', true, 'accepted_privacy', true))->>'reason',
   'SUBMITTED', 'la domanda si invia');
 SELECT is(public.prepare_my_fee_payment((SELECT yr FROM ps))->>'reason', 'PENDING_ADMISSION',
@@ -170,7 +173,10 @@ RESET ROLE;
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claims = '{"sub":"1e000000-0000-0000-0000-000000000001","role":"authenticated"}';
 SELECT is(public.submit_member_application(jsonb_build_object(
-    'first_name', 'Nuova', 'last_name', 'Percorso', 'birth_date', '1991-01-01',
+    'first_name', 'Nuova', 'last_name', 'Percorso', 'birth_date', '1991-01-01', 'fiscal_code', 'PRCNVU91A41F356X',
+    'birth_place', 'Monfalcone', 'birth_province', 'GO', 'address_street', 'Via Roma 1',
+    'address_zip', '34074', 'address_city', 'Monfalcone', 'address_province', 'GO',
+    'email', 'ps-nuova@test.kalos', 'phone', '3330000000',
     'accepted_statute', true, 'accepted_privacy', true))->>'reason',
   'SUBMITTED', 'anche chi ha fatto la prova presenta la domanda');
 RESET ROLE;

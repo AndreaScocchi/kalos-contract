@@ -49,7 +49,7 @@ async function main() {
     const operatrice = await user('operatrice', 'operator')
 
     const app = await fn('member-application', {
-      first_name: 'Giulia', last_name: 'Prova', birth_date: '1990-04-02', fiscal_code: 'prvglu90d42f356x',
+      first_name: 'Giulia', last_name: 'Prova', birth_date: '1990-04-02', fiscal_code: 'prvglu90d42f356z',
       birth_place: 'Monfalcone', birth_province: 'GO', address_street: 'Via Duca d\'Aosta 1', address_zip: '34074',
       address_city: 'Monfalcone', address_province: 'GO', email: socia.email, phone: '3330000000',
       accepted_statute: true, accepted_privacy: true, image_release: false,
@@ -93,7 +93,7 @@ async function main() {
     await sleep(1500)
     const receipt = await one(`receipts?transaction_id=eq.${tx?.id}&select=id,full_number,causale,recipient_name,recipient_fiscal_code,sent_at,send_error`)
     check('ricevuta intestata come nella domanda, con causale e codice fiscale',
-      receipt?.causale === `Quota associativa ${year}` && receipt?.recipient_name === 'Giulia Prova' && receipt?.recipient_fiscal_code === 'PRVGLU90D42F356X', JSON.stringify(receipt))
+      receipt?.causale === `Quota associativa ${year}` && receipt?.recipient_name === 'Giulia Prova' && receipt?.recipient_fiscal_code === 'PRVGLU90D42F356Z', JSON.stringify(receipt))
     check('l\'invio per email è stato tentato dopo la risposta', !!receipt?.send_error && !receipt?.sent_at, JSON.stringify(receipt))
 
     section('4. Doppioni, parallelo, fuori ordine')

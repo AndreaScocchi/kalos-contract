@@ -202,7 +202,10 @@ SELECT is(internal.member_booking_status((SELECT anna FROM v30)), 'ok', 'quota e
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claims = '{"sub":"1c000000-0000-0000-0000-000000000002","role":"authenticated"}';
 SELECT is((public.submit_member_application(jsonb_build_object(
-    'first_name', 'Bruno', 'last_name', 'Trenta', 'birth_date', '1990-01-01',
+    'first_name', 'Bruno', 'last_name', 'Trenta', 'birth_date', '1990-01-01', 'fiscal_code', 'TRNBRN90A01F356X',
+    'birth_place', 'Monfalcone', 'birth_province', 'GO', 'address_street', 'Via Roma 1',
+    'address_zip', '34074', 'address_city', 'Monfalcone', 'address_province', 'GO',
+    'email', 'v30-bruno@test.kalos', 'phone', '3330000000',
     'accepted_statute', true, 'accepted_privacy', true,
     'channel', 'paper', 'ip', '1.2.3.4', 'user_agent', 'finto')))->>'ok',
   'true', 'la domanda chiamata direttamente si registra');
@@ -217,7 +220,10 @@ SET LOCAL ROLE service_role;
 SET LOCAL request.jwt.claims = '{"role":"service_role"}';
 SELECT is((public.submit_member_application(jsonb_build_object(
     'user_id', '1c000000-0000-0000-0000-000000000002',
-    'first_name', 'Bruno', 'last_name', 'Trenta', 'birth_date', '1990-01-01',
+    'first_name', 'Bruno', 'last_name', 'Trenta', 'birth_date', '1990-01-01', 'fiscal_code', 'TRNBRN90A01F356X',
+    'birth_place', 'Monfalcone', 'birth_province', 'GO', 'address_street', 'Via Roma 1',
+    'address_zip', '34074', 'address_city', 'Monfalcone', 'address_province', 'GO',
+    'email', 'v30-bruno@test.kalos', 'phone', '3330000000',
     'accepted_statute', true, 'accepted_privacy', true,
     'channel', 'site', 'ip', '5.6.7.8', 'user_agent', 'Safari')))->>'ok',
   'true', 'dall''edge function (chiave di sistema) con l''utente del token');
@@ -238,10 +244,16 @@ SELECT is((SELECT count(*)::int FROM public.clients WHERE email = 'v30-carla@tes
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claims = '{"sub":"1c000000-0000-0000-0000-000000000003","role":"authenticated"}';
 SELECT ok((public.staff_create_member_application(NULL, jsonb_build_object(
-    'first_name', 'Carla', 'last_name', 'Carta', 'birth_date', '1980-05-05', 'email', 'V30-Carla@test.kalos')))->>'client_id' IS NOT NULL,
+    'first_name', 'Carla', 'last_name', 'Carta', 'birth_date', '1980-05-05', 'fiscal_code', 'CRTCRL80E45F356E',
+    'birth_place', 'Monfalcone', 'birth_province', 'GO', 'address_street', 'Via Roma 1',
+    'address_zip', '34074', 'address_city', 'Monfalcone', 'address_province', 'GO',
+    'email', 'V30-Carla@test.kalos', 'phone', '3330000000')))->>'client_id' IS NOT NULL,
   'domanda su carta di una persona nuova: la scheda nasce con la domanda');
 SELECT is((public.staff_create_member_application(NULL, jsonb_build_object(
-    'first_name', 'Carla', 'last_name', 'Carta', 'birth_date', '1980-05-05', 'email', 'v30-carla@test.kalos')))->>'reason',
+    'first_name', 'Carla', 'last_name', 'Carta', 'birth_date', '1980-05-05', 'fiscal_code', 'CRTCRL80E45F356E',
+    'birth_place', 'Monfalcone', 'birth_province', 'GO', 'address_street', 'Via Roma 1',
+    'address_zip', '34074', 'address_city', 'Monfalcone', 'address_province', 'GO',
+    'email', 'v30-carla@test.kalos', 'phone', '3330000000')))->>'reason',
   'CLIENT_EMAIL_EXISTS', 'la stessa email con le maiuscole diverse non crea un doppione');
 RESET ROLE;
 

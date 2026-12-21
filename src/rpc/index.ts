@@ -612,7 +612,11 @@ export type MemberGate =
   | 'ceased'
   | 'fee_unpaid';
 
-/** Dati della domanda di ammissione. I campi del genitore servono solo per i minorenni. */
+/**
+ * Dati della domanda di ammissione. I campi del genitore servono solo per i minorenni. Dal 21/12/2026 il
+ * database li vuole tutti (`MISSING_REQUIRED_FIELDS`, `GUARDIAN_REQUIRED`, `INVALID_FISCAL_CODE`, con i
+ * campi in `fields`); `fiscalCode` può mancare solo a chi abita all'estero (`addressProvince` «EE»).
+ */
 export type SubmitMemberApplicationParams = {
   year?: number;
   firstName: string;
@@ -646,6 +650,8 @@ export type SubmitMemberApplicationParams = {
 export type SubmitMemberApplicationResult = {
   ok: boolean;
   reason?: string;
+  /** I campi mancanti o sbagliati, quando la domanda non è completa. */
+  fields?: string[];
   application_id?: string;
   client_id?: string;
   year?: number;

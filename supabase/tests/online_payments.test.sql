@@ -41,6 +41,7 @@ SELECT is(
   public.submit_member_application(jsonb_build_object(
     'year', 2026, 'channel', 'site', 'first_name', 'Socia', 'last_name', 'Online',
     'birth_date', '1988-03-12', 'fiscal_code', 'snlsco88c52f356k',
+    'birth_place', 'Monfalcone', 'birth_province', 'GO', 'phone', '3330000000',
     'address_street', 'Via Roma 3', 'address_zip', '34074', 'address_city', 'Monfalcone',
     'address_province', 'GO', 'email', 'socia@test.kalos',
     'accepted_statute', true, 'accepted_privacy', true))->>'ok',

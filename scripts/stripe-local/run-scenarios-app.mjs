@@ -153,7 +153,7 @@ async function main() {
 
     section('7. Domanda e quota dall\'app')
     const application = await fn('member-application', {
-      first_name: 'Anna', last_name: 'App', birth_date: '1992-05-10', fiscal_code: 'ppanna92e50f356w',
+      first_name: 'Anna', last_name: 'App', birth_date: '1992-05-10', fiscal_code: 'ppanna92e50f356s',
       birth_place: 'Gorizia', birth_province: 'GO', address_street: 'Via Roma 1', address_zip: '34077',
       address_city: 'Ronchi dei Legionari', address_province: 'GO', email: anna.email, phone: '3331112222',
       accepted_statute: true, accepted_privacy: true, image_release: true, channel: 'app',
@@ -173,7 +173,8 @@ async function main() {
     section('8. Regressione del sito')
     const site = await user('s9-sito', null)
     await fn('member-application', {
-      first_name: 'Sara', last_name: 'Sito', birth_date: '1985-01-20', fiscal_code: 'sttsra85a60f356q',
+      first_name: 'Sara', last_name: 'Sito', birth_date: '1985-01-20', fiscal_code: 'sttsra85a60f356f',
+      birth_place: 'Monfalcone', birth_province: 'GO', phone: '3330000002',
       address_street: 'Via Verdi 2', address_zip: '34074', address_city: 'Monfalcone', address_province: 'GO',
       email: site.email, accepted_statute: true, accepted_privacy: true, image_release: false,
     }, { token: site.token })

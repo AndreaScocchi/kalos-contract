@@ -140,7 +140,7 @@ async function main() {
     section('2. Quota associativa dal sito')
     const socia = await user('vera-socia', null)
     const app = await fn('member-application', {
-      first_name: 'Giulia', last_name: 'Vera', birth_date: '1990-04-02', fiscal_code: 'vrtglu90d42f356x',
+      first_name: 'Giulia', last_name: 'Vera', birth_date: '1990-04-02', fiscal_code: 'vrtglu90d42f356k',
       birth_place: 'Monfalcone', birth_province: 'GO', address_street: 'Via Roma 1', address_zip: '34074',
       address_city: 'Monfalcone', address_province: 'GO', email: socia.email, phone: '3330000001',
       accepted_statute: true, accepted_privacy: true, image_release: false,

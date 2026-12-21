@@ -51,7 +51,8 @@ SELECT is(
   public.staff_create_member_application(
     (SELECT id FROM public.clients WHERE email = 'nuova@test.kalos'),
     jsonb_build_object('year', 2026, 'first_name', 'Nuova', 'last_name', 'Socia', 'birth_date', '1990-05-01',
-                       'fiscal_code', 'nvssci90e41f356x', 'address_street', 'Via Roma 1', 'address_zip', '34077',
+                       'fiscal_code', 'nvssci90e41f356u', 'birth_place', 'Gorizia', 'birth_province', 'GO',
+                       'email', 'nuova@test.kalos', 'phone', '3330000000', 'address_street', 'Via Roma 1', 'address_zip', '34077',
                        'address_city', 'Ronchi dei Legionari', 'address_province', 'GO')
   )->>'ok',
   'true', 'l''operatrice inserisce una domanda su carta'
@@ -92,7 +93,7 @@ SELECT is(
      JOIN public.transactions t ON t.id = r.transaction_id
     WHERE t.client_id = (SELECT id FROM public.clients WHERE email = 'nuova@test.kalos')
       AND t.kind = 'membership_fee'),
-  'NVSSCI90E41F356X | Via Roma 1, 34077 Ronchi dei Legionari (GO)',
+  'NVSSCI90E41F356U | Via Roma 1, 34077 Ronchi dei Legionari (GO)',
   'la ricevuta della quota, pagata dopo la delibera, ha codice fiscale e indirizzo della domanda'
 );
 

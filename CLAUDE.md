@@ -237,6 +237,9 @@ npm run verify:migrations   # Check migration integrity
 **Edge function `receipt-pdf`:** `POST { receipt_id }` con il token dell'utente → PDF della ricevuta,
 ridisegnato dalla riga di `receipts` (dati congelati all'emissione) con `_shared/receiptPdf.ts`, lo
 stesso disegno che useranno email, Stripe e app. Nessun file salvato.
+Dal 21/12/2026 niente riga per la firma (richiesta dell'utente): al suo posto «Documento emesso
+elettronicamente da …». Se cambia il disegno vanno ripubblicate `receipt-pdf`, `send-receipt` e
+`stripe-webhook` (quest'ultima senza JWT).
 
 ### Pagamenti online con Stripe (v0.3.2, sessione 5)
 

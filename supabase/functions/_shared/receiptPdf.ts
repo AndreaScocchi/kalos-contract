@@ -226,12 +226,11 @@ export async function renderReceiptPdf(data: ReceiptPdfData): Promise<Uint8Array
   if (data.stamp_duty_cents > 0) row('Imposta di bollo', formatEuro(data.stamp_duty_cents))
   page.drawLine({ start: { x: margin, y: y + 16 }, end: { x: width - margin, y: y + 16 }, thickness: 0.5, color: RULE })
 
-  // ── Firma ─────────────────────────────────────────────────────────────────────────────────
-  y -= 40
-  const signX = width - margin - 200
-  text(`Per ${issuer.short_legal_name || issuer.legal_name || ''}`, signX, y, 9, regular, MUTED)
-  y -= 34
-  page.drawLine({ start: { x: signX, y }, end: { x: width - margin, y }, thickness: 0.5, color: RULE })
+  // ── Al posto della firma ──────────────────────────────────────────────────────────────────
+  // Niente riga da firmare (richiesta dell'utente, 21/12/2026): la ricevuta la emette il gestionale.
+  y -= 14
+  const issuerName = issuer.short_legal_name || issuer.legal_name
+  text(`Documento emesso elettronicamente${issuerName ? ` da ${issuerName}` : ''}`, margin, y, 9, regular, MUTED)
 
   // ── Piede: le diciture decise con il commercialista ──────────────────────────────────────
   if (issuer.footer) {
